@@ -2,7 +2,7 @@
 
 **Namespace**: `\ParagonIE\Halite\Asymmetric`
 
-Represents an asymmetric public key (Curve25519 or Ed25519).
+Represents an asymmetric public key (XWing or ML-DSA-44).
 
 * Asymmetric? **YES**
 * Public key? **YES**

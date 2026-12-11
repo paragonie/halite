@@ -48,7 +48,7 @@ class KeyPair
      * @return PublicKey
      * @codeCoverageIgnore
      */
-    public function getPublicKey()
+    public function getPublicKey(): PublicKey
     {
        return $this->publicKey;
     }
@@ -59,7 +59,7 @@ class KeyPair
      * @return SecretKey
      * @codeCoverageIgnore
      */
-    public function getSecretKey()
+    public function getSecretKey(): SecretKey
     {
        return $this->secretKey;
     }

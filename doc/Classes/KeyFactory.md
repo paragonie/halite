@@ -19,9 +19,9 @@ Generate an authentication key (symmetric-key cryptography).
 
 Generate an encryption key (symmetric-key cryptography).
 
-### `generateEncryptionKeyPair()`
+### `generateEncapsulationKeyPair()`
 
-> `public static` generateEncryptionKeyPair(`&$secret_key = null`): [`EncryptionKeyPair`](EncryptionKeyPair.md)
+> `public static` generateEncapsulationKeyPair(): [`EncapsulationKeyPair`](EncapsulationKeyPair.md)
 
 Generate a key pair for public key encryption.
 
@@ -49,9 +49,9 @@ Acceptable values for `$level`:
 
 Derive a symmetric encryption key from a password and salt.
 
-### `deriveEncryptionKeyPair()`
+### `deriveEncapsulationKeyPair()`
 
-> `public static` deriveEncryptionKeyPair(`HiddenString $password`, `string $salt`, `string $level`): [`EncryptionKeyPair`](EncryptionKeyPair.md)
+> `public static` deriveEncapsulationKeyPair(`HiddenString $password`, `string $salt`, `string $level`): [`EncapsulationKeyPair`](EncapsulationKeyPair.md)
 
 Derive an asymmetric encryption key pair from a password and salt.
 
@@ -73,11 +73,11 @@ Load an `AuthenticationKey` from a file.
 
 Load an `EncryptionKey` from a file.
 
-### `loadEncryptionKeyPair()`
+### `loadEncapsulationKeyPair()`
 
-> `public static` loadEncryptionKeyPair(`string $filePath`): [`EncryptionKeyPair`](EncryptionKeyPair.md)
+> `public static` loadEncapsulationKeyPair(`string $filePath`): [`EncapsulationKeyPair`](EncapsulationKeyPair.md)
 
-Load an `EncryptionKeyPair` from a file.
+Load an `EncapsulationKeyPair` from a file.
 
 ### `loadSignatureKeyPair()`
 

@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/9.3/phpunit.xsd" backupGlobals="false" backupStaticAttributes="false" bootstrap="./vendor/autoload.php" colors="true" beStrictAboutTestsThatDoNotTestAnything="true" beStrictAboutOutputDuringTests="true" convertErrorsToExceptions="true" convertNoticesToExceptions="true" convertWarningsToExceptions="true" forceCoversAnnotation="false" processIsolation="false" stopOnError="false" stopOnFailure="false" failOnRisky="false" failOnWarning="false" stopOnIncomplete="false" stopOnSkipped="false" stopOnRisky="false" verbose="true">
-  <coverage cacheDirectory=".phpunit.cache/code-coverage" processUncoveredFiles="true">
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/13.5/phpunit.xsd" backupGlobals="false" bootstrap="./vendor/autoload.php" colors="true" beStrictAboutTestsThatDoNotTestAnything="true" beStrictAboutOutputDuringTests="true" processIsolation="false" stopOnError="false" stopOnFailure="false" failOnRisky="false" failOnWarning="false" stopOnIncomplete="false" stopOnSkipped="false" stopOnRisky="false" cacheDirectory=".phpunit.cache" backupStaticProperties="false" requireCoverageMetadata="false">
+  <coverage>
+    <report>
+      <clover outputFile=".phpunit.cache/clover.xml"/>
+    </report>
+  </coverage>
+  <logging/>
+  <testsuites>
+    <testsuite name="Paragonie/Halite Test Suite">
+      <directory suffix="Test.php">./test/unit</directory>
+    </testsuite>
+  </testsuites>
+  <source>
     <include>
       <directory>./src</directory>
     </include>
@@ -12,14 +23,5 @@
       <directory>./test</directory>
       <directory>./doc</directory>
     </exclude>
-    <report>
-      <clover outputFile="./clover.xml" />
-    </report>
-  </coverage>
-  <logging/>
-  <testsuites>
-    <testsuite name="Paragonie/Halite Test Suite">
-      <directory suffix="Test.php">./test/unit</directory>
-    </testsuite>
-  </testsuites>
+  </source>
 </phpunit>

@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 6.0.0 (Unreleased)
+
+* New version 6 ciphersuites
+  * Asymmetric crypto now uses a KEM: ML-KEM-768 + X25519 (X-Wing)
+  * Asymmetric signing now uses ML-DSA-44
+
 ## Version 5.2.0 (2026-11-26)
 
 * Enable the newer message, file, and key write formats introduced in 5.1.5.

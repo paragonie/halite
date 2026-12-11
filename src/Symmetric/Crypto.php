@@ -12,7 +12,6 @@ use ParagonIE\Halite\Alerts\{
     InvalidType
 };
 use ParagonIE\Halite\{
-    Config as BaseConfig, 
     Halite, 
     Symmetric\Config as SymmetricConfig,
     Util
@@ -23,8 +22,6 @@ use SodiumException;
 use Throwable;
 use TypeError;
 use const
-    SODIUM_CRYPTO_AUTH_KEYBYTES,
-    SODIUM_CRYPTO_SECRETBOX_KEYBYTES,
     SODIUM_CRYPTO_STREAM_NONCEBYTES;
 use function
     hash_equals,
@@ -33,8 +30,7 @@ use function
     random_bytes,
     sodium_crypto_generichash,
     sodium_crypto_stream_xchacha20_xor,
-    sodium_crypto_stream_xor,
-    str_repeat;
+    sodium_crypto_stream_xor;
 
 /**
  * Class Crypto

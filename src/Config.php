@@ -42,6 +42,8 @@ use function array_key_exists;
  * @property bool $HKDF_USE_INFO
  * @property string $HKDF_SBOX
  * @property string $HKDF_AUTH
+ * @property string $KEM
+ * @property string $SIGNATURE
  * @property bool $USE_PAE
  */
 class Config

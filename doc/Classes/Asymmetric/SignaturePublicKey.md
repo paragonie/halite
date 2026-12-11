@@ -2,7 +2,7 @@
 
 **Namespace**: `\ParagonIE\Halite\Asymmetric`
 
-Represents an Ed25519 secret key.
+Represents an ML-DSA-44 public key.
 
 * Asymmetric? **YES**
 * Public key? **YES**

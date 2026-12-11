@@ -43,22 +43,22 @@ use function
  */
 final class Halite
 {
-    const VERSION              = '5.2.0';
+    const string VERSION              = '6.0.0-dev';
 
-    const HALITE_VERSION_KEYS  = "\x31\x40\x05\x01";
-    const HALITE_VERSION_FILE  = "\x31\x41\x05\x01";
-    const HALITE_VERSION       = "\x31\x42\x05\x01";
+    const string HALITE_VERSION_KEYS  = "\x31\x40\x06\x00";
+    const string HALITE_VERSION_FILE  = "\x31\x41\x06\x00";
+    const string HALITE_VERSION       = "\x31\x42\x06\x00";
 
     /* Raw bytes (decoded) of the underlying ciphertext */
-    const VERSION_TAG_LEN      = 4;
-    const VERSION_PREFIX       = 'MUIFA';
-    const VERSION_OLD_PREFIX   = 'MUIEA';
+    const int VERSION_TAG_LEN         = 4;
+    const string VERSION_PREFIX       = 'MUIGA';
+    const string VERSION_OLD_PREFIX   = 'MUIEA';
 
-    const ENCODE_HEX           = 'hex';
-    const ENCODE_BASE32        = 'base32';
-    const ENCODE_BASE32HEX     = 'base32hex';
-    const ENCODE_BASE64        = 'base64';
-    const ENCODE_BASE64URLSAFE = 'base64urlsafe';
+    const string ENCODE_HEX           = 'hex';
+    const string ENCODE_BASE32        = 'base32';
+    const string ENCODE_BASE32HEX     = 'base32hex';
+    const string ENCODE_BASE64        = 'base64';
+    const string ENCODE_BASE64URLSAFE = 'base64urlsafe';
 
     /**
      * Don't allow this to be instantiated.
@@ -84,7 +84,7 @@ final class Halite
      * @psalm-suppress InvalidReturnStatement
      * @psalm-suppress InvalidReturnType
      */
-    public static function chooseEncoder(string|bool $chosen, bool $decode = false)
+    public static function chooseEncoder(string|bool $chosen, bool $decode = false): ?callable
     {
         if ($chosen === true) {
             return null;
@@ -159,15 +159,6 @@ final class Halite
             return false;
         }
 
-        // Require libsodium 1.0.15
-        $major = SODIUM_LIBRARY_MAJOR_VERSION;
-        if ($major < 10) {
-            if ($echo) {
-                echo 'Halite needs libsodium 1.0.15 or higher. You have: ',
-                SODIUM_LIBRARY_VERSION, "\n";
-            }
-            return false;
-        }
-        return true;
+        return function_exists('sodium_crypto_stream_xchacha20_xor');
     }
 }

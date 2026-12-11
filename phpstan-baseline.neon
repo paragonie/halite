@@ -3,7 +3,7 @@ parameters:
 		-
 			message: '#^Call to function is_string\(\) with non\-empty\-string will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
-			count: 4
+			count: 2
 			path: src/File.php
 
 		-
@@ -11,12 +11,6 @@ parameters:
 			identifier: function.alreadyNarrowedType
 			count: 2
 			path: src/File.php
-
-		-
-			message: '#^Comparison operation "\<" between 10 and 10 is always false\.$#'
-			identifier: smaller.alwaysFalse
-			count: 1
-			path: src/Halite.php
 
 		-
 			message: '#^Property ParagonIE\\Halite\\Key\:\:\$keyMaterial \(string\) does not accept null\.$#'
@@ -41,36 +35,6 @@ parameters:
 			identifier: paramOut.type
 			count: 1
 			path: src/Util.php
-
-		-
-			message: '#^Comparison operation "\<" between 10 and 7 is always false\.$#'
-			identifier: smaller.alwaysFalse
-			count: 2
-			path: test/unit/AsymmetricTest.php
-
-		-
-			message: '#^Comparison operation "\<" between 3 and 5 is always true\.$#'
-			identifier: smaller.alwaysTrue
-			count: 2
-			path: test/unit/AsymmetricTest.php
-
-		-
-			message: '#^Loose comparison using \=\= between 10 and 7 will always evaluate to false\.$#'
-			identifier: equal.alwaysFalse
-			count: 2
-			path: test/unit/AsymmetricTest.php
-
-		-
-			message: '#^Result of && is always false\.$#'
-			identifier: booleanAnd.alwaysFalse
-			count: 2
-			path: test/unit/AsymmetricTest.php
-
-		-
-			message: '#^Result of \|\| is always false\.$#'
-			identifier: booleanOr.alwaysFalse
-			count: 2
-			path: test/unit/AsymmetricTest.php
 
 		-
 			message: '#^Access to an undefined property object\{abc\: int\}&ParagonIE\\Halite\\Config\:\:\$missing\.$#'

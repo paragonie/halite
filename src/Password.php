@@ -177,6 +177,8 @@ final class Password
         if (
             hash_equals($prefix, Halite::VERSION_PREFIX)
                 ||
+            hash_equals($prefix, 'MUIFA')
+                ||
             hash_equals($prefix, Halite::VERSION_OLD_PREFIX)
         ) {
             $decoded = Base64UrlSafe::decode($stored);

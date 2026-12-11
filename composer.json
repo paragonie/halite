@@ -12,7 +12,10 @@
         "sodium",
         "Curve25519",
         "X25519",
-        "Ed25519",
+        "XWing",
+        "ML-KEM-768",
+        "ML-DSA-44",
+        "XChaCha20",
         "XSalsa20",
         "BLAKE",
         "BLAKE2",
@@ -21,7 +24,7 @@
         "Argon2i",
         "ext-sodium"
     ],
-    "description": "High-level cryptography interface powered by libsodium",
+    "description": "High-level post-quantum cryptography interface, powered by libsodium",
     "homepage": "https://github.com/paragonie/halite",
     "license": "MPL-2.0",
     "authors": [
@@ -32,11 +35,13 @@
         }
     ],
     "require": {
-        "php": "^8.1",
+        "php": "^8.5",
         "ext-json": "*",
-        "paragonie/constant_time_encoding": "^2|^3",
-        "paragonie/hidden-string": "^1|^2",
-        "paragonie/sodium_compat": "^1|^2"
+        "ext-openssl": "*",
+        "php-64bit": "*",
+        "paragonie/constant_time_encoding": "^3",
+        "paragonie/hidden-string": "^2",
+        "paragonie/sodium_compat": "^2.6"
     },
     "autoload": {
         "psr-4": {
@@ -44,9 +49,9 @@
         }
     },
     "require-dev": {
-        "phpstan/phpstan": "^2.1",
-        "phpunit/phpunit": "^9",
-        "vimeo/psalm": "^6.8"
+        "phpstan/phpstan": "^2",
+        "phpunit/phpunit": "^13",
+        "vimeo/psalm": "^6|^7"
     },
     "scripts": {
         "test": "phpunit && phpstan && psalm"

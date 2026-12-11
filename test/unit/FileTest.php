@@ -40,10 +40,10 @@ final class FileTest extends TestCase
         touch(__DIR__.'/tmp/paragon_avatar.a-decrypted-aad.png');
         chmod(__DIR__.'/tmp/paragon_avatar.a-decrypted-aad.png', 0777);
 
-        $alice = KeyFactory::generateEncryptionKeyPair();
+        $alice = KeyFactory::generateSignatureKeyPair();
         $aliceSecret = $alice->getSecretKey();
         $alicePublic = $alice->getPublicKey();
-        $bob = KeyFactory::generateEncryptionKeyPair();
+        $bob = KeyFactory::generateEncapsulationKeyPair();
         $bobSecret = $bob->getSecretKey();
         $bobPublic = $bob->getPublicKey();
 
@@ -224,7 +224,7 @@ final class FileTest extends TestCase
         $input = tempnam(sys_get_temp_dir(), 'halite-legacy-');
         $output = tempnam(sys_get_temp_dir(), 'halite-plain-');
         $key = new EncryptionKey(new HiddenString(str_repeat('A', 32)));
-        $secret = new \ParagonIE\Halite\Asymmetric\EncryptionSecretKey(new HiddenString(str_repeat('B', 32)));
+        $secret = new \ParagonIE\Halite\Asymmetric\DecapsKey(new HiddenString(str_repeat('B', 32)));
         try {
             file_put_contents($input, base64_decode($encrypted));
             $this->withLegacyAadWarning(static function () use ($input, $output, $key): void {
@@ -233,10 +233,12 @@ final class FileTest extends TestCase
             $this->assertSame('migration test', file_get_contents($output));
 
             file_put_contents($input, base64_decode($sealed));
-            $this->withLegacyAadWarning(static function () use ($input, $output, $secret): void {
+            try {
                 File::unseal($input, $output, $secret, 'migration aad');
-            });
-            $this->assertSame('migration test', file_get_contents($output));
+                $this->fail('Legacy sealed file accepted');
+            } catch (CryptoException\InvalidMessage $ex) {
+                $this->assertSame('Invalid version tag', $ex->getMessage());
+            }
         } finally {
             unlink($input);
             unlink($output);
@@ -505,7 +507,7 @@ final class FileTest extends TestCase
         touch(__DIR__.'/tmp/paragon_avatar.opened.png');
         chmod(__DIR__.'/tmp/paragon_avatar.opened.png', 0777);
 
-        $keypair = KeyFactory::generateEncryptionKeyPair();
+        $keypair = KeyFactory::generateEncapsulationKeyPair();
         $secretkey = $keypair->getSecretKey();
         $publickey = $keypair->getPublicKey();
 
@@ -585,7 +587,7 @@ final class FileTest extends TestCase
         touch(__DIR__.'/tmp/paragon_avatar.opened.png');
         chmod(__DIR__.'/tmp/paragon_avatar.opened.png', 0777);
 
-        $keypair = KeyFactory::generateEncryptionKeyPair();
+        $keypair = KeyFactory::generateEncapsulationKeyPair();
         $secretkey = $keypair->getSecretKey();
         $publickey = $keypair->getPublicKey();
 
@@ -632,7 +634,7 @@ final class FileTest extends TestCase
         touch(__DIR__.'/tmp/empty.unsealed.txt');
         chmod(__DIR__.'/tmp/empty.unsealed.txt', 0777);
 
-        $keypair = KeyFactory::generateEncryptionKeyPair();
+        $keypair = KeyFactory::generateEncapsulationKeyPair();
             $secretkey = $keypair->getSecretKey();
             $publickey = $keypair->getPublicKey();
 
@@ -676,7 +678,7 @@ final class FileTest extends TestCase
         touch(__DIR__.'/tmp/paragon_avatar.open_fail.png');
         chmod(__DIR__.'/tmp/paragon_avatar.open_fail.png', 0777);
         
-        $keypair = KeyFactory::generateEncryptionKeyPair();
+        $keypair = KeyFactory::generateEncapsulationKeyPair();
             $secretkey = $keypair->getSecretKey();
             $publickey = $keypair->getPublicKey();
         
@@ -724,7 +726,7 @@ final class FileTest extends TestCase
         chmod(__DIR__.'/tmp/empty.unsealed.txt', 0777);
 
         $msg = 'Input file is too small to have been encrypted by Halite.';
-        $keypair = KeyFactory::generateEncryptionKeyPair();
+        $keypair = KeyFactory::generateEncapsulationKeyPair();
         $secretkey = $keypair->getSecretKey();
 
         file_put_contents(__DIR__.'/tmp/empty.sealed.txt', '');
@@ -742,7 +744,7 @@ final class FileTest extends TestCase
 
         file_put_contents(
             __DIR__.'/tmp/empty.sealed.txt',
-            "\x31\x41\x04\x00" . \str_repeat("\x00", 95)
+            "\x31\x41\x06\x00" . \str_repeat("\x00", 95)
         );
         try {
             File::unseal(
@@ -777,7 +779,7 @@ final class FileTest extends TestCase
         touch(__DIR__.'/tmp/paragon_avatar.opened.png');
         chmod(__DIR__.'/tmp/paragon_avatar.opened.png', 0777);
 
-        $keypair = KeyFactory::generateEncryptionKeyPair();
+        $keypair = KeyFactory::generateEncapsulationKeyPair();
         $secretkey = $keypair->getSecretKey();
         $publickey = $keypair->getPublicKey();
 

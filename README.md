@@ -37,6 +37,7 @@ versions of Halite are briefly highlighted below.
 
 |                                                              | PHP   | libsodium | PECL libsodium | Support                   |
 |--------------------------------------------------------------|-------|-----------|----------------|---------------------------|
+| Halite 6.x                                                   | 8.5.0 | 1.0.22     | N/A (standard) | :heavy_check_mark: Active |
 | Halite 5.1 and newer                                         | 8.1.0 | 1.0.18    | N/A (standard) | :heavy_check_mark: Active |
 | Halite 5.0.x                                                 | 8.0.0 | 1.0.18    | N/A (standard) | :heavy_check_mark: Active |
 | [Halite 4.1+](https://github.com/paragonie/halite/tree/v4.x) | 7.2.0 | 1.0.15    | N/A (standard) | :x: Not Supported         |
@@ -85,13 +86,13 @@ Check out the [documentation](doc). The basic Halite API is designed for simplic
        * `Symmetric\Crypto::decryptWithAD`(`string`, [`EncryptionKey`](doc/Classes/Symmetric/EncryptionKey.md), `string`): [`HiddenString`](doc/Classes/HiddenString.md)
     * Asymmetric
        * Anonymous
-         * `Asymmetric\Crypto::seal`([`HiddenString`](doc/Classes/HiddenString.md), [`EncryptionPublicKey`](doc/Classes/Asymmetric/EncryptionPublicKey.md)): `string`
-         * `Asymmetric\Crypto::unseal`(`string`, [`EncryptionSecretKey`](doc/Classes/Asymmetric/EncryptionSecretKey.md)): [`HiddenString`](doc/Classes/HiddenString.md)
+         * `Asymmetric\Crypto::seal`([`HiddenString`](doc/Classes/HiddenString.md), [`EncapsKey`](doc/Classes/Asymmetric/EncapsKey.md)): `string`
+         * `Asymmetric\Crypto::unseal`(`string`, [`DecapsKey`](doc/Classes/Asymmetric/DecapsKey.md)): [`HiddenString`](doc/Classes/HiddenString.md)
        * Authenticated
-         * `Asymmetric\Crypto::encrypt`([`HiddenString`](doc/Classes/HiddenString.md), [`EncryptionSecretKey`](doc/Classes/Asymmetric/EncryptionSecretKey.md), [`EncryptionPublicKey`](doc/Classes/Asymmetric/EncryptionPublicKey.md)): `string`
-         * `Asymmetric\Crypto::encryptWithAD`([`HiddenString`](doc/Classes/HiddenString.md), [`EncryptionSecretKey`](doc/Classes/Asymmetric/EncryptionSecretKey.md), [`EncryptionPublicKey`](doc/Classes/Asymmetric/EncryptionPublicKey.md), `string`): `string`
-         * `Asymmetric\Crypto::decrypt`(`string`, [`EncryptionSecretKey`](doc/Classes/Asymmetric/EncryptionSecretKey.md), [`EncryptionPublicKey`](doc/Classes/Asymmetric/EncryptionPublicKey.md)): [`HiddenString`](doc/Classes/HiddenString.md)
-         * `Asymmetric\Crypto::decryptWithAD`(`string`, [`EncryptionSecretKey`](doc/Classes/Asymmetric/EncryptionSecretKey.md), [`EncryptionPublicKey`](doc/Classes/Asymmetric/EncryptionPublicKey.md), `string`): [`HiddenString`](doc/Classes/HiddenString.md)
+         * `Asymmetric\Crypto::encrypt`([`HiddenString`](doc/Classes/HiddenString.md), [`SignatureSecretKey`](doc/Classes/Asymmetric/SignatureSecretKey.md), [`EncapsKey`](doc/Classes/Asymmetric/EncapsKey.md)): `string`
+         * `Asymmetric\Crypto::encryptWithAD`([`HiddenString`](doc/Classes/HiddenString.md), [`SignatureSecretKey`](doc/Classes/Asymmetric/SignatureSecretKey.md), [`EncapsKey`](doc/Classes/Asymmetric/EncapsKey.md), `string`): `string`
+         * `Asymmetric\Crypto::decrypt`(`string`, [`DecapsKey`](doc/Classes/Asymmetric/DecapsKey.md), [`SignaturePublicKey`](doc/Classes/Asymmetric/SignaturePublicKey.md)): [`HiddenString`](doc/Classes/HiddenString.md)
+         * `Asymmetric\Crypto::decryptWithAD`(`string`, [`DecapsKey`](doc/Classes/Asymmetric/DecapsKey.md), [`SignaturePublicKey`](doc/Classes/Asymmetric/SignaturePublicKey.md), `string`): [`HiddenString`](doc/Classes/HiddenString.md)
   * Authentication
     * Symmetric
        * `Symmetric\Crypto::authenticate`(`string`, [`AuthenticationKey`](doc/Classes/Symmetric/AuthenticationKey.md)): `string`

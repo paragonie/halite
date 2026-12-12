@@ -23,7 +23,7 @@ jobs:
     strategy:
       matrix:
         operating-system: ['ubuntu-latest']
-        php-versions: ['8.5']
+        php-versions: ['8.5', '8.6']
 
     steps:
       - name: Checkout

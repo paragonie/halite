@@ -3,7 +3,6 @@ declare(strict_types=1);
 namespace ParagonIE\Halite;
 
 use InvalidArgumentException;
-use ParagonIE\Halite\Alerts\CannotPerformOperation;
 use ParagonIE\Halite\Alerts\InvalidKey;
 use ParagonIE\Halite\Asymmetric\{
     SignatureSecretKey,
@@ -20,6 +19,7 @@ final class SignatureKeyPair extends KeyPair
     protected Asymmetric\PublicKey $publicKey;
 
     /**
+     * @throws InvalidArgumentException
      * @throws InvalidKey
      * @throws SodiumException
      */

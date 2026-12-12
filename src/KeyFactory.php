@@ -588,7 +588,6 @@ final class KeyFactory
      * @param HiddenString $keyData
      * @return SignatureKeyPair
      *
-     * @throws CannotPerformOperation
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError

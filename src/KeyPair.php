@@ -17,6 +17,7 @@ use ParagonIE\Halite\Asymmetric\{
  *
  * @ref https://www.php.net/manual/en/functions.returning-values.php#functions.returning-values.type-declaration
  *
+ * @api
  * @package ParagonIE\Halite
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
@@ -48,7 +49,7 @@ class KeyPair
      * @return PublicKey
      * @codeCoverageIgnore
      */
-    public function getPublicKey()
+    public function getPublicKey(): PublicKey
     {
        return $this->publicKey;
     }
@@ -59,7 +60,7 @@ class KeyPair
      * @return SecretKey
      * @codeCoverageIgnore
      */
-    public function getSecretKey()
+    public function getSecretKey(): SecretKey
     {
        return $this->secretKey;
     }

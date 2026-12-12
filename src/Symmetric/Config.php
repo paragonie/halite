@@ -82,48 +82,31 @@ final class Config extends BaseConfig
      */
     public static function getConfigEncrypt(int $major, int $minor): array
     {
-        if ($major === 5) {
-            switch ($minor) {
-                case 1:
-                case 0:
-                    return [
-                        'ENCODING' => Halite::ENCODE_BASE64URLSAFE,
-                        'SHORTEST_CIPHERTEXT_LENGTH' => 124,
-                        'NONCE_BYTES' => SODIUM_CRYPTO_STREAM_NONCEBYTES,
-                        'HKDF_SALT_LEN' => 32,
-                        'ENC_ALGO' => 'XChaCha20',
-                        'HALITE_5_AAD_COMPAT' => ($minor < 1),
-                        'USE_PAE' => true,
-                        'MAC_ALGO' => 'BLAKE2b',
-                        'MAC_SIZE' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX,
-                        'HKDF_USE_INFO' => true,
-                        'HKDF_SBOX' => 'Halite|EncryptionKey',
-                        'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite'
-                    ];
-            }
-        }
-        if ($major === 4 || $major === 3) {
-            switch ($minor) {
-                case 0:
-                    return [
-                        'ENCODING' => Halite::ENCODE_BASE64URLSAFE,
-                        'SHORTEST_CIPHERTEXT_LENGTH' => 124,
-                        'NONCE_BYTES' => SODIUM_CRYPTO_STREAM_NONCEBYTES,
-                        'HKDF_SALT_LEN' => 32,
-                        'ENC_ALGO' => 'XSalsa20',
-                        'HALITE_5_AAD_COMPAT' => false,
-                        'USE_PAE' => false,
-                        'MAC_ALGO' => 'BLAKE2b',
-                        'MAC_SIZE' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX,
-                        'HKDF_USE_INFO' => false,
-                        'HKDF_SBOX' => 'Halite|EncryptionKey',
-                        'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite'
-                    ];
-            }
-        }
-        throw new InvalidMessage(
-            'Invalid version tag'
-        );
+        $common = [
+            'ENCODING' => Halite::ENCODE_BASE64URLSAFE,
+            'SHORTEST_CIPHERTEXT_LENGTH' => 124,
+            'NONCE_BYTES' => SODIUM_CRYPTO_STREAM_NONCEBYTES,
+            'HKDF_SALT_LEN' => 32,
+            'MAC_ALGO' => 'BLAKE2b',
+            'MAC_SIZE' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX,
+            'HKDF_SBOX' => 'Halite|EncryptionKey',
+            'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite'
+        ];
+        return match (true) {
+            $major === 5, $major === 6 => $common + [
+                'ENC_ALGO' => 'XChaCha20',
+                'USE_PAE' => true,
+                'HKDF_USE_INFO' => true,
+                'HALITE_5_AAD_COMPAT' => $major === 5 && $minor < 1,
+            ],
+            ($major === 3 || $major === 4) && $minor === 0 => $common + [
+                'ENC_ALGO' => 'XSalsa20',
+                'USE_PAE' => false,
+                'HKDF_USE_INFO' => false,
+                'HALITE_5_AAD_COMPAT' => false,
+            ],
+            default => throw new InvalidMessage('Invalid version tag'),
+        };
     }
     
     /**
@@ -138,24 +121,18 @@ final class Config extends BaseConfig
      */
     public static function getConfigAuth(int $major, int $minor): array
     {
-        if ($major === 4 || $major === 5) {
-            switch ($minor) {
-                case 0:
-                case 1:
-                    return [
-                        'USE_PAE' => $major >= 5,
-                        'HKDF_SALT_LEN' => 32,
-                        'MAC_ALGO' => 'BLAKE2b',
-                        'MAC_SIZE' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX,
-                        'PUBLICKEY_BYTES' => SODIUM_CRYPTO_BOX_PUBLICKEYBYTES,
-                        'HKDF_USE_INFO' => $major > 4,
-                        'HKDF_SBOX' => 'Halite|EncryptionKey',
-                        'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite'
-                    ];
-            }
-        }
-        throw new InvalidMessage(
-            'Invalid version tag'
-        );
+        return match ($major) {
+            5, 6 => [
+                'USE_PAE' => true,
+                'HKDF_SALT_LEN' => 32,
+                'MAC_ALGO' => 'BLAKE2b',
+                'MAC_SIZE' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX,
+                'PUBLICKEY_BYTES' => SODIUM_CRYPTO_BOX_PUBLICKEYBYTES,
+                'HKDF_USE_INFO' => true,
+                'HKDF_SBOX' => 'Halite|EncryptionKey',
+                'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite'
+            ],
+            default => throw new InvalidMessage('Invalid version tag'),
+        };
     }
 }

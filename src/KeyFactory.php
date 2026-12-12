@@ -13,8 +13,8 @@ use ParagonIE\Halite\Alerts\{
     InvalidType
 };
 use ParagonIE\Halite\{
-    Asymmetric\EncryptionPublicKey,
-    Asymmetric\EncryptionSecretKey,
+    Asymmetric\EncapsKey,
+    Asymmetric\DecapsKey,
     Asymmetric\SignaturePublicKey,
     Asymmetric\SignatureSecretKey,
     Symmetric\AuthenticationKey,
@@ -22,12 +22,11 @@ use ParagonIE\Halite\{
 };
 use ParagonIE\HiddenString\HiddenString;
 use SodiumException;
+use ParagonIE_Sodium_Compat as Sodium;
 use Throwable;
 use TypeError;
 use const
     SODIUM_CRYPTO_AUTH_KEYBYTES,
-    SODIUM_CRYPTO_BOX_SEEDBYTES,
-    SODIUM_CRYPTO_GENERICHASH_BYTES_MAX,
     SODIUM_CRYPTO_PWHASH_ALG_ARGON2ID13,
     SODIUM_CRYPTO_PWHASH_SALTBYTES,
     SODIUM_CRYPTO_PWHASH_MEMLIMIT_INTERACTIVE,
@@ -36,7 +35,6 @@ use const
     SODIUM_CRYPTO_PWHASH_OPSLIMIT_INTERACTIVE,
     SODIUM_CRYPTO_PWHASH_OPSLIMIT_MODERATE,
     SODIUM_CRYPTO_PWHASH_OPSLIMIT_SENSITIVE,
-    SODIUM_CRYPTO_SIGN_SEEDBYTES,
     SODIUM_CRYPTO_STREAM_KEYBYTES;
 use function
     file_get_contents,
@@ -45,16 +43,8 @@ use function
     is_int,
     is_readable,
     random_bytes,
-    sodium_crypto_box_keypair,
-    sodium_crypto_box_publickey,
-    sodium_crypto_box_secretkey,
-    sodium_crypto_box_seed_keypair,
     sodium_crypto_generichash,
-    sodium_crypto_pwhash,
-    sodium_crypto_sign_keypair,
-    sodium_crypto_sign_publickey,
-    sodium_crypto_sign_secretkey,
-    sodium_crypto_sign_seed_keypair;
+    sodium_crypto_pwhash;
 
 /**
  * Class KeyFactory
@@ -75,9 +65,9 @@ use function
 final class KeyFactory
 {
     // For key derivation security levels:
-    const INTERACTIVE = 'interactive';
-    const MODERATE = 'moderate';
-    const SENSITIVE = 'sensitive';
+    const string INTERACTIVE = 'interactive';
+    const string MODERATE = 'moderate';
+    const string SENSITIVE = 'sensitive';
 
     /**
      * Generate an authentication key (symmetric-key cryptography)
@@ -127,23 +117,23 @@ final class KeyFactory
     /**
      * Generate a key pair for public key encryption
      *
-     * @return EncryptionKeyPair
+     * @return EncapsulationKeyPair
      *
+     * @throws CannotPerformOperation
      * @throws InvalidKey
-     * @throws TypeError
      * @throws SodiumException
      */
-    public static function generateEncryptionKeyPair(): EncryptionKeyPair
+    public static function generateEncapsulationKeyPair(): EncapsulationKeyPair
     {
         // Encryption keypair
-        $kp = sodium_crypto_box_keypair();
-        $secretKey = sodium_crypto_box_secretkey($kp);
-        $publicKey = sodium_crypto_box_publickey($kp);
+        $kp = Sodium::crypto_kem_xwing_keypair();
+        $secretKey = Sodium::crypto_kem_xwing_secretkey($kp);
+        $publicKey = Sodium::crypto_kem_xwing_publickey($kp);
         
         // Let's wipe our $kp variable
         Util::memzero($kp);
-        return new EncryptionKeyPair(
-            new EncryptionSecretKey(
+        return new EncapsulationKeyPair(
+            new DecapsKey(
                 new HiddenString($secretKey),
                 new HiddenString($publicKey)
             )
@@ -163,9 +153,9 @@ final class KeyFactory
     public static function generateSignatureKeyPair(): SignatureKeyPair
     {
         // Encryption keypair
-        $kp = sodium_crypto_sign_keypair();
-        $secretKey = sodium_crypto_sign_secretkey($kp);
-        $publicKey = sodium_crypto_sign_publickey($kp);
+        $kp = Sodium::crypto_sign_mldsa44_keypair();
+        $secretKey = Sodium::crypto_sign_mldsa44_secretkey($kp);
+        $publicKey = Sodium::crypto_sign_mldsa44_publickey($kp);
         
         // Let's wipe our $kp variable
         Util::memzero($kp);
@@ -277,7 +267,7 @@ final class KeyFactory
      * @param int $alg      Which Argon2 variant to use?
      *                      (You can safely use the default)
      *
-     * @return EncryptionKeyPair
+     * @return EncapsulationKeyPair
      *
      * @throws InvalidKey
      * @throws InvalidSalt
@@ -285,12 +275,12 @@ final class KeyFactory
      * @throws SodiumException
      * @throws TypeError
      */
-    public static function deriveEncryptionKeyPair(
+    public static function deriveEncapsulationKeyPair(
         HiddenString $password,
         string $salt,
         string $level = self::INTERACTIVE,
         int $alg = SODIUM_CRYPTO_PWHASH_ALG_ARGON2ID13
-    ): EncryptionKeyPair {
+    ): EncapsulationKeyPair {
         $kdfLimits = self::getSecurityLevels($level, $alg);
         // VERSION 2+ (argon2)
         if (Binary::safeStrlen($salt) !== SODIUM_CRYPTO_PWHASH_SALTBYTES) {
@@ -300,23 +290,23 @@ final class KeyFactory
             );
             // @codeCoverageIgnoreEnd
         }
-        // Diffie Hellman key exchange key pair
+        // XWing encapsulation key pair
         $seed = sodium_crypto_pwhash(
-            SODIUM_CRYPTO_BOX_SEEDBYTES,
-            $password->getString(),
+            Sodium::CRYPTO_KEM_XWING_SEEDBYTES,
+            Util::PAE('Halite|v6|XWing|Seed', $password->getString()),
             $salt,
             $kdfLimits[0],
             $kdfLimits[1],
             $alg
         );
-        $keyPair = sodium_crypto_box_seed_keypair($seed);
-        $secretKey = sodium_crypto_box_secretkey($keyPair);
-        $publicKey = sodium_crypto_box_publickey($keyPair);
+        $keyPair = Sodium::crypto_kem_xwing_seed_keypair($seed);
+        $secretKey = Sodium::crypto_kem_xwing_secretkey($keyPair);
+        $publicKey = Sodium::crypto_kem_xwing_publickey($keyPair);
         
         // Let's wipe our $kp variable
         Util::memzero($keyPair);
-        return new EncryptionKeyPair(
-            new EncryptionSecretKey(
+        return new EncapsulationKeyPair(
+            new DecapsKey(
                 new HiddenString($secretKey),
                 new HiddenString($publicKey)
             )
@@ -357,16 +347,16 @@ final class KeyFactory
         }
         // Digital signature keypair
         $seed = sodium_crypto_pwhash(
-            SODIUM_CRYPTO_SIGN_SEEDBYTES,
-            $password->getString(),
+            Sodium::CRYPTO_SIGN_MLDSA44_SEEDBYTES,
+            Util::PAE('Halite|v6|ML-DSA-44|Seed', $password->getString()),
             $salt,
             $kdfLimits[0],
             $kdfLimits[1],
             $alg
         );
-        $keyPair = sodium_crypto_sign_seed_keypair($seed);
-        $secretKey = sodium_crypto_sign_secretkey($keyPair);
-        $publicKey = sodium_crypto_sign_publickey($keyPair);
+        $keyPair = Sodium::crypto_sign_mldsa44_seed_keypair($seed);
+        $secretKey = Sodium::crypto_sign_mldsa44_secretkey($keyPair);
+        $publicKey = Sodium::crypto_sign_mldsa44_publickey($keyPair);
         
         // Let's wipe our $kp variable
         Util::memzero($keyPair);
@@ -444,7 +434,8 @@ final class KeyFactory
         return new AuthenticationKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString())
+                    Hex::decode($keyData->getString()),
+                    1
                 )
             )
         );
@@ -466,7 +457,8 @@ final class KeyFactory
         return new EncryptionKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString())
+                    Hex::decode($keyData->getString()),
+                    2
                 )
             )
         );
@@ -477,18 +469,19 @@ final class KeyFactory
      *
      * @param HiddenString $keyData
      *
-     * @return EncryptionPublicKey
+     * @return EncapsKey
      *
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError
      */
-    public static function importEncryptionPublicKey(HiddenString $keyData): EncryptionPublicKey
+    public static function importEncapsKey(HiddenString $keyData): EncapsKey
     {
-        return new EncryptionPublicKey(
+        return new EncapsKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString())
+                    Hex::decode($keyData->getString()),
+                    3
                 )
             )
         );
@@ -499,18 +492,19 @@ final class KeyFactory
      *
      * @param HiddenString $keyData
      *
-     * @return EncryptionSecretKey
+     * @return DecapsKey
      *
+     * @throws CannotPerformOperation
      * @throws InvalidKey
      * @throws SodiumException
-     * @throws TypeError
      */
-    public static function importEncryptionSecretKey(HiddenString $keyData): EncryptionSecretKey
+    public static function importDecapsKey(HiddenString $keyData): DecapsKey
     {
-        return new EncryptionSecretKey(
+        return new DecapsKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString())
+                    Hex::decode($keyData->getString()),
+                    4
                 )
             )
         );
@@ -532,7 +526,8 @@ final class KeyFactory
         return new SignaturePublicKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString())
+                    Hex::decode($keyData->getString()),
+                    5
                 )
             )
         );
@@ -554,7 +549,8 @@ final class KeyFactory
         return new SignatureSecretKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString())
+                    Hex::decode($keyData->getString()),
+                    6
                 )
             )
         );
@@ -565,19 +561,21 @@ final class KeyFactory
      *
      * @param HiddenString $keyData
      *
-     * @return EncryptionKeyPair
+     * @return EncapsulationKeyPair
      *
+     * @throws CannotPerformOperation
      * @throws InvalidKey
      * @throws SodiumException
-     * @throws TypeError
      */
-    public static function importEncryptionKeyPair(HiddenString $keyData): EncryptionKeyPair
+    public static function importEncapsulationKeyPair(HiddenString $keyData): EncapsulationKeyPair
     {
-        return new EncryptionKeyPair(
-            new EncryptionSecretKey(
+        return new EncapsulationKeyPair(
+            new DecapsKey(
                 new HiddenString(
                     self::getKeyDataFromString(
-                        Hex::decode($keyData->getString())
+                        Hex::decode($keyData->getString()
+                        ),
+                        4
                     )
                 )
             )
@@ -590,7 +588,6 @@ final class KeyFactory
      * @param HiddenString $keyData
      * @return SignatureKeyPair
      *
-     * @throws CannotPerformOperation
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError
@@ -601,7 +598,8 @@ final class KeyFactory
             new SignatureSecretKey(
                 new HiddenString(
                     self::getKeyDataFromString(
-                        Hex::decode($keyData->getString())
+                        Hex::decode($keyData->getString()),
+                        6
                     )
                 )
             )
@@ -623,13 +621,13 @@ final class KeyFactory
      */
     public static function loadAuthenticationKey(string $filePath): AuthenticationKey
     {
-        if (!is_readable($filePath)) {
-            throw new CannotPerformOperation(
-                'Cannot read keyfile: '. $filePath
-            );
-        }
         return new AuthenticationKey(
-            self::loadKeyFile($filePath)
+            new HiddenString(
+                self::getKeyDataFromString(
+                    self::readKeyFile($filePath),
+                    1
+                )
+            )
         );
     }
     
@@ -648,13 +646,13 @@ final class KeyFactory
      */
     public static function loadEncryptionKey(string $filePath): EncryptionKey
     {
-        if (!is_readable($filePath)) {
-            throw new CannotPerformOperation(
-                'Cannot read keyfile: '. $filePath
-            );
-        }
         return new EncryptionKey(
-            self::loadKeyFile($filePath)
+            new HiddenString(
+                self::getKeyDataFromString(
+                    self::readKeyFile($filePath),
+                    2
+                )
+            )
         );
     }
     
@@ -663,7 +661,7 @@ final class KeyFactory
      * 
      * @param string $filePath
      *
-     * @return EncryptionPublicKey
+     * @return EncapsKey
      *
      * @throws CannotPerformOperation
      * @throws InvalidKey
@@ -671,15 +669,15 @@ final class KeyFactory
      * @throws TypeError
      * @codeCoverageIgnore
      */
-    public static function loadEncryptionPublicKey(string $filePath): EncryptionPublicKey
+    public static function loadEncapsKey(string $filePath): EncapsKey
     {
-        if (!is_readable($filePath)) {
-            throw new CannotPerformOperation(
-                'Cannot read keyfile: '. $filePath
-            );
-        }
-        return new EncryptionPublicKey(
-            self::loadKeyFile($filePath)
+        return new EncapsKey(
+            new HiddenString(
+                self::getKeyDataFromString(
+                    self::readKeyFile($filePath),
+                    3
+                )
+            )
         );
     }
     
@@ -688,7 +686,7 @@ final class KeyFactory
      * 
      * @param string $filePath
      *
-     * @return EncryptionSecretKey
+     * @return DecapsKey
      *
      * @throws CannotPerformOperation
      * @throws InvalidKey
@@ -696,15 +694,15 @@ final class KeyFactory
      * @throws TypeError
      * @codeCoverageIgnore
      */
-    public static function loadEncryptionSecretKey(string $filePath): EncryptionSecretKey
+    public static function loadDecapsKey(string $filePath): DecapsKey
     {
-        if (!is_readable($filePath)) {
-            throw new CannotPerformOperation(
-                'Cannot read keyfile: '. $filePath
-            );
-        }
-        return new EncryptionSecretKey(
-            self::loadKeyFile($filePath)
+        return new DecapsKey(
+            new HiddenString(
+                self::getKeyDataFromString(
+                    self::readKeyFile($filePath),
+                    4
+                )
+            )
         );
     }
     
@@ -723,13 +721,13 @@ final class KeyFactory
      */
     public static function loadSignaturePublicKey(string $filePath): SignaturePublicKey
     {
-        if (!is_readable($filePath)) {
-            throw new CannotPerformOperation(
-                'Cannot read keyfile: '. $filePath
-            );
-        }
         return new SignaturePublicKey(
-            self::loadKeyFile($filePath)
+            new HiddenString(
+                self::getKeyDataFromString(
+                    self::readKeyFile($filePath),
+                    5
+                )
+            )
         );
     }
     
@@ -748,13 +746,13 @@ final class KeyFactory
      */
     public static function loadSignatureSecretKey(string $filePath): SignatureSecretKey
     {
-        if (!is_readable($filePath)) {
-            throw new CannotPerformOperation(
-                'Cannot read keyfile: '. $filePath
-            );
-        }
         return new SignatureSecretKey(
-            self::loadKeyFile($filePath)
+            new HiddenString(
+                self::getKeyDataFromString(
+                    self::readKeyFile($filePath),
+                    6
+                )
+            )
         );
     }
 
@@ -763,7 +761,7 @@ final class KeyFactory
      *
      * @param string $filePath
      *
-     * @return EncryptionKeyPair
+     * @return EncapsulationKeyPair
      *
      * @throws CannotPerformOperation
      * @throws InvalidKey
@@ -771,16 +769,16 @@ final class KeyFactory
      * @throws TypeError
      * @codeCoverageIgnore
      */
-    public static function loadEncryptionKeyPair(string $filePath): EncryptionKeyPair
+    public static function loadEncapsulationKeyPair(string $filePath): EncapsulationKeyPair
     {
-        if (!is_readable($filePath)) {
-            throw new CannotPerformOperation(
-                'Cannot read keyfile: '. $filePath
-            );
-        }
-        return new EncryptionKeyPair(
-            new EncryptionSecretKey(
-                self::loadKeyFile($filePath)
+        return new EncapsulationKeyPair(
+            new DecapsKey(
+                new HiddenString(
+                    self::getKeyDataFromString(
+                        self::readKeyFile($filePath),
+                        4
+                    )
+                )
             )
         );
     }
@@ -800,14 +798,14 @@ final class KeyFactory
      */
     public static function loadSignatureKeyPair(string $filePath): SignatureKeyPair
     {
-        if (!is_readable($filePath)) {
-            throw new CannotPerformOperation(
-                'Cannot read keyfile: '. $filePath
-            );
-        }
         return new SignatureKeyPair(
             new SignatureSecretKey(
-                self::loadKeyFile($filePath)
+                new HiddenString(
+                    self::getKeyDataFromString(
+                        self::readKeyFile($filePath),
+                        6
+                    )
+                )
             )
         );
     }
@@ -819,28 +817,25 @@ final class KeyFactory
      *
      * @return HiddenString
      *
-     * @throws CannotPerformOperation
-     * @throws InvalidType
+     * @throws InvalidKey
      * @throws SodiumException
-     * @throws TypeError
      */
     public static function export(Key|KeyPair $key): HiddenString
     {
         if ($key instanceof KeyPair) {
-            return self::export(
-                $key->getSecretKey()
-            );
+            $key = $key->getSecretKey();
         }
-        return new HiddenString(
-            Hex::encode(
-                Halite::HALITE_VERSION_KEYS . $key->getRawKeyMaterial() .
-                sodium_crypto_generichash(
-                    Halite::HALITE_VERSION_KEYS . $key->getRawKeyMaterial(),
-                    '',
-                    SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
-                )
-            )
-        );
+        $type = match (true) {
+            $key instanceof AuthenticationKey => 1,
+            $key instanceof EncryptionKey => 2,
+            $key instanceof EncapsKey => 3,
+            $key instanceof DecapsKey => 4,
+            $key instanceof SignaturePublicKey => 5,
+            $key instanceof SignatureSecretKey => 6,
+            default => throw new InvalidKey('Unsupported key type')
+        };
+        $body = Halite::HALITE_VERSION_KEYS . chr($type) . $key->getRawKeyMaterial();
+        return new HiddenString(Hex::encode($body . sodium_crypto_generichash($body, '', 64)));
     }
 
     /**
@@ -851,18 +846,13 @@ final class KeyFactory
      *
      * @return bool
      *
+     * @throws CannotPerformOperation
+     * @throws InvalidType
      * @throws SodiumException
-     * @throws TypeError
      */
     public static function save(Key|KeyPair $key, string $filename = ''): bool
     {
-        if ($key instanceof KeyPair) {
-            return self::saveKeyFile(
-                $filename,
-                $key->getSecretKey()->getRawKeyMaterial()
-            );
-        }
-        return self::saveKeyFile($filename, $key->getRawKeyMaterial());
+        return is_int(file_put_contents($filename, self::export($key)->getString()));
     }
     
     /**
@@ -870,99 +860,65 @@ final class KeyFactory
      * 
      * @param string $filePath
      *
-     * @return HiddenString
+     * @return string
      *
      * @throws CannotPerformOperation
-     * @throws InvalidKey
-     * @throws SodiumException
      * @throws TypeError
      */
-    protected static function loadKeyFile(string $filePath): HiddenString
+    private static function readKeyFile(string $filePath): string
     {
-        $fileData = file_get_contents($filePath);
-        if ($fileData === false) {
-            // @codeCoverageIgnoreStart
-            throw new CannotPerformOperation(
-                'Cannot load key from file: '. $filePath
-            );
-            // @codeCoverageIgnoreEnd
+        if (!is_readable($filePath)) {
+            throw new CannotPerformOperation('Cannot read keyfile: ' . $filePath);
         }
-        $data = Hex::decode($fileData);
-        Util::memzero($fileData);
-        return new HiddenString(
-            self::getKeyDataFromString($data)
-        );
+        $data = file_get_contents($filePath);
+        if ($data === false) {
+            throw new CannotPerformOperation('Cannot read keyfile: ' . $filePath);
+        }
+        return Hex::decode($data);
     }
-    
+
     /**
      * Take a stored key string, get the derived key (after verifying the
      * checksum)
-     * 
-     * @param string $data
      *
+     * @param string $data
+     * @param int|null $expectedType
      * @return string
      *
      * @throws InvalidKey
      * @throws SodiumException
-     * @throws TypeError
      */
-    public static function getKeyDataFromString(string $data): string
+    public static function getKeyDataFromString(string $data, ?int $expectedType = null): string
     {
-        $versionTag = Binary::safeSubstr($data, 0, Halite::VERSION_TAG_LEN);
-        $keyData = Binary::safeSubstr(
-            $data,
-            Halite::VERSION_TAG_LEN,
-            -SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
-        );
-        $checksum = Binary::safeSubstr(
-            $data,
-            -SODIUM_CRYPTO_GENERICHASH_BYTES_MAX,
-            SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
-        );
-        $calc = sodium_crypto_generichash(
-            $versionTag . $keyData,
-            '',
-            SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
-        );
-        if (!hash_equals($calc, $checksum)) {
-            // @codeCoverageIgnoreStart
-            throw new InvalidKey(
-                'Checksum validation fail'
-            );
-            // @codeCoverageIgnoreEnd
+        if (strlen($data) < 68) {
+            throw new InvalidKey('Truncated key export');
         }
-        Util::memzero($data);
-        Util::memzero($versionTag);
-        Util::memzero($calc);
-        Util::memzero($checksum);
-        return $keyData;
-    }
-
-    /**
-     * Save a key to a file
-     *
-     * @param string $filePath
-     * @param string $keyData
-     * @return bool
-     *
-     * @throws SodiumException
-     * @throws TypeError
-     */
-    protected static function saveKeyFile(
-        string $filePath,
-        string $keyData
-    ): bool {
-        $saved = file_put_contents(
-            $filePath,
-            Hex::encode(
-                Halite::HALITE_VERSION_KEYS . $keyData .
-                sodium_crypto_generichash(
-                    Halite::HALITE_VERSION_KEYS . $keyData,
-                    '',
-                    SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
-                )
-            )
-        );
-        return is_int($saved );
+        $version = substr($data, 0, 4);
+        $body = substr($data, 0, -64);
+        if (!hash_equals(sodium_crypto_generichash($body, '', 64), substr($data, -64))) {
+            throw new InvalidKey('Checksum validation fail');
+        }
+        if ($version === Halite::HALITE_VERSION_KEYS) {
+            $type = ord($data[4]);
+            $lengths = [1 => 32, 2 => 32, 3 => 1216, 4 => 32, 5 => 1312, 6 => 3872];
+            if (!isset($lengths[$type]) || strlen($body) !== 5 + $lengths[$type] ||
+                ($expectedType !== null && $expectedType !== $type)) {
+                throw new InvalidKey('Incorrect key type or length');
+            }
+            return substr($body, 5);
+        }
+        $validHeaders = [
+            "\x31\x40\x03\x00",
+            "\x31\x40\x04\x00",
+            "\x31\x40\x05\x00",
+            "\x31\x40\x05\x01",
+            "\x31\x40\x06\x00"
+        ];
+        if (($expectedType === 1 || $expectedType === 2) &&
+            in_array($version, $validHeaders, true) &&
+            strlen($body) === 36) {
+            return substr($body, 4);
+        }
+        throw new InvalidKey('Unsupported key version');
     }
 }

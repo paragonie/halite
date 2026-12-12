@@ -44,11 +44,13 @@ final class Config extends BaseConfig
                 'Invalid version tag'
             );
         }
-        /*
-         * We can safely omit the check on the first two bytes since
-         * this is checked elsewhere. This is just a best-effort to
-         * obtain the asymmetric configuration
-         */
+        $firstTwo = substr($header, 0, 2);
+        if (
+               !hash_equals("\x31\x42", $firstTwo)
+            && !hash_equals("\x31\x41", $firstTwo)
+        ) {
+            throw new InvalidMessage('Invalid version tag');
+        }
         $major = Util::chrToInt($header[2]);
         $minor = Util::chrToInt($header[3]);
         if ($mode === 'encrypt') {
@@ -71,37 +73,13 @@ final class Config extends BaseConfig
      */
     public static function getConfigEncrypt(int $major, int $minor): array
     {
-        if ($major === 5) {
-            switch ($minor) {
-                case 1:
-                    return [
-                        'ENCODING' => Halite::ENCODE_BASE64URLSAFE,
-                        'HALITE_5_AAD_COMPAT' => false,
-                        'HASH_DOMAIN_SEPARATION' => 'HaliteVersion5X25519SharedSecret',
-                        'HASH_SCALARMULT' => true,
-                    ];
-                case 0:
-                    return [
-                        'ENCODING' => Halite::ENCODE_BASE64URLSAFE,
-                        'HALITE_5_AAD_COMPAT' => true,
-                        'HASH_DOMAIN_SEPARATION' => 'HaliteVersion5X25519SharedSecret',
-                        'HASH_SCALARMULT' => true,
-                    ];
-            }
+        if ($major !== 6 || $minor !== 0) {
+            throw new InvalidMessage('Invalid version tag');
         }
-        if ($major === 4 || $major === 3) {
-            switch ($minor) {
-                case 0:
-                    return [
-                        'ENCODING' => Halite::ENCODE_BASE64URLSAFE,
-                        'HALITE_5_AAD_COMPAT' => false,
-                        'HASH_DOMAIN_SEPARATION' => '',
-                        'HASH_SCALARMULT' => false,
-                    ];
-            }
-        }
-        throw new InvalidMessage(
-            'Invalid version tag'
-        );
+        return [
+            'ENCODING' => Halite::ENCODE_BASE64URLSAFE,
+            'KEM' => 'XWing',
+            'SIGNATURE' => 'ML-DSA-44',
+        ];
     }
 }

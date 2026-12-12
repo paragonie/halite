@@ -86,7 +86,7 @@ class Key
      * @throws CannotSerializeKey
      * @codeCoverageIgnore
      */
-    public function __sleep()
+    public function __serialize(): array
     {
         throw new CannotSerializeKey;
     }
@@ -96,7 +96,7 @@ class Key
      * @throws CannotSerializeKey
      * @codeCoverageIgnore
      */
-    public function __wakeup()
+    public function __unserialize(array $data): void
     {
         throw new CannotSerializeKey;
     }

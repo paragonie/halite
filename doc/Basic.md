@@ -10,13 +10,13 @@ This is the Basic Halite API:
         * `Symmetric\Crypto::decryptWithAD`(`string`, [`EncryptionKey`](Classes/Symmetric/EncryptionKey.md), `string`): [`HiddenString`](Classes/HiddenString.md)
     * Asymmetric
         * Anonymous
-            * `Asymmetric\Crypto::seal`([`HiddenString`](Classes/HiddenString.md), [`EncryptionPublicKey`](Classes/Asymmetric/EncryptionPublicKey.md)): `string`
-            * `Asymmetric\Crypto::unseal`(`string`, [`EncryptionSecretKey`](Classes/Asymmetric/EncryptionSecretKey.md)): [`HiddenString`](Classes/HiddenString.md)
+            * `Asymmetric\Crypto::seal`([`HiddenString`](Classes/HiddenString.md), [`EncapsKey`](Classes/Asymmetric/EncapsKey.md)): `string`
+            * `Asymmetric\Crypto::unseal`(`string`, [`DecapsKey`](Classes/Asymmetric/DecapsKey.md)): [`HiddenString`](Classes/HiddenString.md)
         * Authenticated
-            * `Asymmetric\Crypto::encrypt`([`HiddenString`](Classes/HiddenString.md), [`EncryptionSecretKey`](Classes/Asymmetric/EncryptionSecretKey.md), [`EncryptionPublicKey`](Classes/Asymmetric/EncryptionPublicKey.md)): `string`
-            * `Asymmetric\Crypto::encryptWithAD`([`HiddenString`](Classes/HiddenString.md), [`EncryptionSecretKey`](Classes/Asymmetric/EncryptionSecretKey.md), [`EncryptionPublicKey`](Classes/Asymmetric/EncryptionPublicKey.md), `string`): `string`
-            * `Asymmetric\Crypto::decrypt`(`string`, [`EncryptionSecretKey`](Classes/Asymmetric/EncryptionSecretKey.md), [`EncryptionPublicKey`](Classes/Asymmetric/EncryptionPublicKey.md)): [`HiddenString`](Classes/HiddenString.md)
-            * `Asymmetric\Crypto::decryptWithAD`(`string`, [`EncryptionSecretKey`](Classes/Asymmetric/EncryptionSecretKey.md), [`EncryptionPublicKey`](Classes/Asymmetric/EncryptionPublicKey.md), `string`): [`HiddenString`](Classes/HiddenString.md)
+            * `Asymmetric\Crypto::encrypt`([`HiddenString`](Classes/HiddenString.md), [`SignatureSecretKey`](Classes/Asymmetric/SignatureSecretKey.md), [`EncapsKey`](Classes/Asymmetric/EncapsKey.md)): `string`
+            * `Asymmetric\Crypto::encryptWithAD`([`HiddenString`](Classes/HiddenString.md), [`SignatureSecretKey`](Classes/Asymmetric/SignatureSecretKey.md), [`EncapsKey`](Classes/Asymmetric/EncapsKey.md), `string`): `string`
+            * `Asymmetric\Crypto::decrypt`(`string`, [`DecapsKey`](Classes/Asymmetric/DecapsKey.md), [`SignaturePublicKey`](Classes/Asymmetric/SignaturePublicKey.md)): [`HiddenString`](Classes/HiddenString.md)
+            * `Asymmetric\Crypto::decryptWithAD`(`string`, [`DecapsKey`](Classes/Asymmetric/DecapsKey.md), [`SignaturePublicKey`](Classes/Asymmetric/SignaturePublicKey.md), `string`): [`HiddenString`](Classes/HiddenString.md)
 * Authentication
     * Symmetric
         * `Symmetric\Crypto::authenticate`(`string`, [`AuthenticationKey`](Classes/Symmetric/AuthenticationKey.md)): `string`
@@ -170,84 +170,35 @@ try {
 
 ### Authenticated Asymmetric-Key Encryption (Encrypting)
 
-This API facilitates message encryption between to participants in a 
-conversation. It requires your secret key and your partner's public key.
-
-Assuming you are Alice, you would generate your keypair like so. (The other
-person, Bob, will do the same on his end.)
+Alice signs with her ML-DSA-44 secret key and encrypts to Bob's XWing public key.
+They exchange the corresponding public keys through an authenticated channel.
+Signing and encapsulation keys are independent.
 
 ```php
-$alice_keypair = \ParagonIE\Halite\KeyFactory::generateEncryptionKeyPair();
-$alice_secret = $alice_keypair->getSecretKey();
-$alice_public = $alice_keypair->getPublicKey();
-$send_to_bob = sodium_bin2hex($alice_public->getRawKeyMaterial());
-```
+use ParagonIE\Halite\KeyFactory;
+use ParagonIE\Halite\Asymmetric\Crypto;
+use ParagonIE\HiddenString\HiddenString;
 
-Alice will then load Bob's public key into the appropriate object like so:
+$alice = KeyFactory::generateSignatureKeyPair();
+$bob = KeyFactory::generateEncapsulationKeyPair();
+$aad = 'conversation identifier';
 
-```php
-$bob_public = new \ParagonIE\Halite\Asymmetric\EncryptionPublicKey(
-    new HiddenString(
-        sodium_hex2bin($recv_from_bob)
-    )
+$ciphertext = Crypto::encryptWithAD(
+    new HiddenString('Hello Bob'),
+    $alice->getSecretKey(),
+    $bob->getPublicKey(),
+    $aad
+);
+
+$plaintext = Crypto::decryptWithAD(
+    $ciphertext,
+    $bob->getSecretKey(),
+    $alice->getPublicKey(),
+    $aad
 );
 ```
 
---------------------------------------------------------------------------------
-
-**Encrypting** a message from Alice to send to Bob:
-
-```php
-$send_to_bob = \ParagonIE\Halite\Asymmetric\Crypto::encrypt(
-    new HiddenString(
-        "Your message here. Any string content will do just fine."
-    ),
-    $alice_secret,
-    $bob_public
-);
-```
-
-As with symmetric-key encryption, this defaults to hexadecimal encoded output.
-If you desire raw binary, you can pass an optional `true` as the fourth argument
-to `Crypto::encrypt()`.
-
-**Decrypting** a message that Alice received from Bob:
-
-```php
-$message = \ParagonIE\Halite\Asymmetric\Crypto::decrypt(
-    $received_ciphertext,
-    $alice_secret,
-    $bob_public
-);
-```
-
-#### Additional Associated Data with Asymmetric Encryption
-
-If you've read the section on Symmetric Encryption, this should be unsurprising.
-
-```php
-$ad = 'Additional Data that must be asserted on decrypt';
-
-$send_to_bob = \ParagonIE\Halite\Asymmetric\Crypto::encryptWithAD(
-    new HiddenString(
-        "Your message here. Any string content will do just fine."
-    ),
-    $alice_secret,
-    $bob_public,
-    $ad
-);
-```
-
-And decryption is similarly straightforward:
-
-```php
-$message = \ParagonIE\Halite\Asymmetric\Crypto::decryptWithAD(
-    $received_ciphertext,
-    $alice_secret,
-    $bob_public,
-    $ad
-);
-```
+`encrypt()` and `decrypt()` use empty AAD.
 
 ### Anonymous Asymmetric-Key Encryption (Sealing)
 
@@ -257,7 +208,7 @@ that only the person possessing the corresponding secret key can decrypt it.
 If you wish to seal information, you only need one keypair rather than two:
 
 ```php
-$seal_keypair = \ParagonIE\Halite\KeyFactory::generateEncryptionKeyPair();
+$seal_keypair = \ParagonIE\Halite\KeyFactory::generateEncapsulationKeyPair();
 $seal_secret = $seal_keypair->getSecretKey();
 $seal_public = $seal_keypair->getPublicKey();
 ```
@@ -279,8 +230,8 @@ $sealed = \ParagonIE\Halite\Asymmetric\Crypto::seal(
 );
 ```
 
-Once again, this defaults to hexadecimal encoded output. If you desire raw 
-binary, you can pass an optional `true` as the fourth argument to 
+This defaults to URL-safe Base64 output. If you desire raw
+binary, you can pass an optional `true` as the third argument to
 `Crypto::seal()`.
 
 **Decrypting** an anonymous message:

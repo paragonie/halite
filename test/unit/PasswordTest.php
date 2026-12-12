@@ -167,20 +167,13 @@ final class PasswordTest extends TestCase
         }
         $key = new EncryptionKey(new HiddenString(str_repeat('A', 32)));
 
-        try {
-            // Sorry version 1, you get no love from us anymore.
-            $legacyHash = 'MUIEAM8F9xoJSz0yBWtA8_DWq0tJM7RuTYPxehbgJ-CW0e-TnJz3-TrZI1ID8gujH' .
-                '5pQNzejQZEeMwaWlbIgHbpz0OUrITw5Urlv-_RxI4Ih-80uXieWfq0cOp9QqnX9uCO56OsczuPL' .
-                '5nDCUcTfnG-GnfvH6FkINGBLMkWfzUzaEBNS1zJVcszqle5GEAp6rm9S-BwnCmbKgdigq2rw-Lu' .
-                'N_lfcC4Gijx88EwW4D7L7B3r4zyVh4eFjsaU6Djqv5XIxKvH1gJPUToE_Hukd-5dV4wOI9PKtUL' .
-                'ZG0w==';
-            Password::needsRehash($legacyHash, $key);
-        } catch (InvalidMessage $ex) {
-            $this->assertSame(
-                'Invalid version tag',
-                $ex->getMessage()
-            );
-        }
+        // This v4 hash can still be decrypted, but its password parameters are stale.
+        $legacyHash = 'MUIEAM8F9xoJSz0yBWtA8_DWq0tJM7RuTYPxehbgJ-CW0e-TnJz3-TrZI1ID8gujH' .
+            '5pQNzejQZEeMwaWlbIgHbpz0OUrITw5Urlv-_RxI4Ih-80uXieWfq0cOp9QqnX9uCO56OsczuPL' .
+            '5nDCUcTfnG-GnfvH6FkINGBLMkWfzUzaEBNS1zJVcszqle5GEAp6rm9S-BwnCmbKgdigq2rw-Lu' .
+            'N_lfcC4Gijx88EwW4D7L7B3r4zyVh4eFjsaU6Djqv5XIxKvH1gJPUToE_Hukd-5dV4wOI9PKtUL' .
+            'ZG0w==';
+        $this->assertTrue(Password::needsRehash($legacyHash, $key));
         try {
             $legacyHash = 'MUIEAPHyUoOjV7zXTOF7nPRJP5KQTw_xOge4F9ytBnm_nqz-oKQ-yjxMRhrRLdM0X' .
                 'oPyB==';

@@ -130,7 +130,9 @@ final class Cookie
                 'Encrypted password hash is way too short.'
             );
         }
-        if (hash_equals(Binary::safeSubstr($stored, 0, 5), Halite::VERSION_PREFIX)) {
+        $storedHeader = Binary::safeSubstr($stored, 0, 5);
+        $acceptable = [Halite::VERSION_PREFIX, 'MUIFA', Halite::VERSION_OLD_PREFIX];
+        if (in_array($storedHeader, $acceptable, true)) {
             $decoded = Base64UrlSafe::decode($stored);
             return SymmetricConfig::getConfig(
                 $decoded,

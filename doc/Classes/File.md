@@ -38,7 +38,7 @@ be an instance of [`MutableFile`](Stream/MutableFile.md).
 
 ### `asymmetricDecrypt()`
 
-> `public static` asymmetricDecrypt(`$input`, `$output`, [`EncryptionSecretKey`](Asymmetric/EncryptionSecretKey.md) `$recipientSK`, [`EncryptionPublicKey`](Asymmetric/EncryptionPublicKey.md) `$senderPK`, `string $aad = null`): `int`
+> `public static` asymmetricDecrypt(`$input`, `$output`, [`DecapsKey`](Asymmetric/DecapsKey.md) `$recipientSK`, [`SignaturePublicKey`](Asymmetric/SignaturePublicKey.md) `$senderPK`, `string $aad = null`): `int`
 
 Decrypt the contents of `$input` (either a string containing the path to a file, or an open file
 handle), and store it in the file (handle?) at `$output`.
@@ -52,7 +52,7 @@ while `unseal()` does not. (You can think of `unseal()` as anonymous public-key 
 
 ### `asymmetricEncrypt()`
 
-> `public static` asymmetricEncrypt(`$input`, `$output`, [`EncryptionPublicKey`](Asymmetric/EncryptionPublicKey.md) `$recipientPK`, [`EncryptionSecretKey`](Asymmetric/EncryptionSecretKey.md) `$senderSK`, `string $aad = null`): `int`
+> `public static` asymmetricEncrypt(`$input`, `$output`, [`EncapsKey`](Asymmetric/EncapsKey.md) `$recipientPK`, [`SignatureSecretKey`](Asymmetric/SignatureSecretKey.md) `$senderSK`, `string $aad = null`): `int`
 
 Encrypt the contents of `$input` (either a string containing the path to a file, or an open file
 handle), and store it in the file (handle?) at `$output`.
@@ -66,7 +66,7 @@ The difference between `asymmetricEncrypt()` and `seal()` is that `asymmetricEnc
 
 ### `seal()`
 
-> `public static` seal(`$input`, `$output`, [`EncryptionPublicKey`](Asymmetric/EncryptionPublicKey.md) `$key`): `string`
+> `public static` seal(`$input`, `$output`, [`EncapsKey`](Asymmetric/EncapsKey.md) `$key`): `string`
 
 Seals (encrypts with a public key) the contents of `$input` (either a string containing the path to a file, or an open file 
 handle), and store it in the file (handle?) at `$output`.
@@ -77,7 +77,7 @@ be an instance of [`MutableFile`](Stream/MutableFile.md).
 
 ### `unseal()`
 
-> `public static` unseal(`$input`, `$output`, [`EncryptionSecretKey`](Asymmetric/EncryptionSecretKey.md) `$key`) : `string`
+> `public static` unseal(`$input`, `$output`, [`DecapsKey`](Asymmetric/DecapsKey.md) `$key`) : `string`
 
 Unseals (decrypts with a secret key) the contents of `$input` (either a string containing the path to a file, or an open file 
 handle), and store it in the file (handle?) at `$output`.

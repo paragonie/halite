@@ -2,7 +2,6 @@
 declare(strict_types=1);
 namespace ParagonIE\Halite\Asymmetric;
 
-use ParagonIE\ConstantTime\Binary;
 use ParagonIE\Halite\Alerts\{
     CannotPerformOperation,
     InvalidDigestLength,
@@ -11,85 +10,42 @@ use ParagonIE\Halite\Alerts\{
     InvalidSignature,
     InvalidType
 };
+use Error;
 use ParagonIE\Halite\{
     Halite,
-    Key,
-    Symmetric\Crypto as SymmetricCrypto,
-    Symmetric\EncryptionKey,
     Util
 };
+use ParagonIE\Halite\Symmetric\{
+    Config as SymmetricConfig,
+    EncryptionKey
+};
 use ParagonIE\HiddenString\HiddenString;
-use Error;
-use RangeException;
+use ParagonIE_Sodium_Compat as Sodium;
+use Random\RandomException;
+use SensitiveParameter;
 use SodiumException;
-use TypeError;
-use const
-    SODIUM_CRYPTO_STREAM_KEYBYTES,
-    SODIUM_CRYPTO_SIGN_BYTES;
-use function
-    is_string,
-    sodium_crypto_box_keypair_from_secretkey_and_publickey,
-    sodium_crypto_box_publickey_from_secretkey,
-    sodium_crypto_box_seal,
-    sodium_crypto_box_seal_open,
-    sodium_crypto_scalarmult,
-    sodium_crypto_sign_detached,
-    sodium_crypto_sign_verify_detached;
 
-/**
- * Class Crypto
- *
- * Handles all public key cryptography
- *
- * This library makes heavy use of return-type declarations,
- * which are a PHP 7 only feature. Read more about them here:
- *
- * @ref https://www.php.net/manual/en/functions.returning-values.php#functions.returning-values.type-declaration
- *
- * @package ParagonIE\Halite\Asymmetric
- *
- * This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://www.mozilla.org/en-US/MPL/2.0/.
- */
 final class Crypto
 {
-    /**
-     * Don't allow this to be instantiated.
-     *
-     * @throws Error
-     * @codeCoverageIgnore
-     */
     private function __construct()
     {
         throw new Error('Do not instantiate');
     }
 
     /**
-     * Encrypt a string using asymmetric cryptography
-     * Wraps SymmetricCrypto::encrypt()
-     *
-     * @param HiddenString $plaintext              The message to encrypt
-     * @param EncryptionSecretKey $ourPrivateKey   Our private key
-     * @param EncryptionPublicKey $theirPublicKey  Their public key
-     * @param string|bool $encoding                Which encoding scheme to use?
-     * @return string                              Ciphertext
-     *
      * @throws CannotPerformOperation
+     * @throws InvalidDigestLength
      * @throws InvalidKey
      * @throws InvalidMessage
-     * @throws InvalidDigestLength
      * @throws InvalidType
+     * @throws RandomException
      * @throws SodiumException
-     * @throws TypeError
      */
     public static function encrypt(
-        #[\SensitiveParameter]
-        HiddenString $plaintext,
-        #[\SensitiveParameter]
-        EncryptionSecretKey $ourPrivateKey,
-        EncryptionPublicKey $theirPublicKey,
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
+        #[SensitiveParameter] HiddenString       $plaintext,
+        #[SensitiveParameter] SignatureSecretKey $ourPrivateKey,
+        EncapsKey                                $theirPublicKey,
+        string|bool                              $encoding = Halite::ENCODE_BASE64URLSAFE
     ): string {
         return self::encryptWithAD(
             $plaintext,
@@ -101,77 +57,52 @@ final class Crypto
     }
 
     /**
-     * Encrypt with additional associated data.
-     *
-     * @param HiddenString $plaintext
-     * @param EncryptionSecretKey $ourPrivateKey
-     * @param EncryptionPublicKey $theirPublicKey
-     * @param string $additionalData
-     * @param string|bool $encoding
-     *
-     * @return string
-     *
      * @throws CannotPerformOperation
+     * @throws InvalidDigestLength
      * @throws InvalidKey
      * @throws InvalidMessage
-     * @throws InvalidDigestLength
      * @throws InvalidType
+     * @throws RandomException
      * @throws SodiumException
-     * @throws TypeError
      */
     public static function encryptWithAD(
-        #[\SensitiveParameter]
-        HiddenString $plaintext,
-        #[\SensitiveParameter]
-        EncryptionSecretKey $ourPrivateKey,
-        EncryptionPublicKey $theirPublicKey,
-        #[\SensitiveParameter]
-        string $additionalData = '',
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
+        #[SensitiveParameter] HiddenString       $plaintext,
+        #[SensitiveParameter] SignatureSecretKey $ourPrivateKey,
+        EncapsKey                                $theirPublicKey,
+        #[SensitiveParameter] string             $additionalData = '',
+        string|bool                              $encoding = Halite::ENCODE_BASE64URLSAFE
     ): string {
-        /** @var HiddenString $ss */
-        $ss = self::getSharedSecret(
-            $ourPrivateKey,
-            $theirPublicKey,
-            false,
-            self::getAsymmetricConfig(Halite::HALITE_VERSION, true)
+        $message = $plaintext->getString();
+        $signature = Sodium::crypto_sign_mldsa44_detached(
+            Util::PAE(
+                'Halite|v6|AuthenticatedEncryption',
+                $theirPublicKey->getRawKeyMaterial(),
+                $additionalData,
+                $message
+            ),
+            $ourPrivateKey->getExpandedSecretKey()->getString()
         );
-        $sharedSecretKey = new EncryptionKey($ss);
-        $ciphertext = SymmetricCrypto::encryptWithAD(
-            $plaintext,
-            $sharedSecretKey,
+        return self::sealWithAD(
+            new HiddenString($signature . $message),
+            $theirPublicKey,
             $additionalData,
             $encoding
         );
-        unset($sharedSecretKey);
-        return $ciphertext;
     }
 
     /**
-     * Decrypt a string using asymmetric cryptography
-     * Wraps SymmetricCrypto::decrypt()
-     *
-     * @param string $ciphertext                  The message to decrypt
-     * @param EncryptionSecretKey $ourPrivateKey  Our private key
-     * @param EncryptionPublicKey $theirPublicKey Their public key
-     * @param string|bool $encoding               Which encoding scheme to use?
-     * @return HiddenString                       The decrypted message
-     *
      * @throws CannotPerformOperation
      * @throws InvalidDigestLength
      * @throws InvalidKey
      * @throws InvalidMessage
      * @throws InvalidSignature
-     * @throws InvalidType
      * @throws SodiumException
-     * @throws TypeError
      */
     public static function decrypt(
-        string $ciphertext,
-        #[\SensitiveParameter]
-        EncryptionSecretKey $ourPrivateKey,
-        EncryptionPublicKey $theirPublicKey,
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
+        string                          $ciphertext,
+        #[SensitiveParameter] DecapsKey $ourPrivateKey,
+        SignaturePublicKey              $theirPublicKey,
+        string|bool                     $encoding = Halite::ENCODE_BASE64URLSAFE
     ): HiddenString {
         return self::decryptWithAD(
             $ciphertext,
@@ -183,16 +114,6 @@ final class Crypto
     }
 
     /**
-     * Decrypt with additional associated data.
-     *
-     * @param string $ciphertext
-     * @param EncryptionSecretKey $ourPrivateKey
-     * @param EncryptionPublicKey $theirPublicKey
-     * @param string $additionalData
-     * @param string|bool $encoding
-     *
-     * @return HiddenString
-     *
      * @throws CannotPerformOperation
      * @throws InvalidDigestLength
      * @throws InvalidKey
@@ -200,274 +121,205 @@ final class Crypto
      * @throws InvalidSignature
      * @throws InvalidType
      * @throws SodiumException
-     * @throws TypeError
      */
     public static function decryptWithAD(
-        string $ciphertext,
-        #[\SensitiveParameter]
-        EncryptionSecretKey $ourPrivateKey,
-        EncryptionPublicKey $theirPublicKey,
-        #[\SensitiveParameter]
-        string $additionalData = '',
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
+        string                          $ciphertext,
+        #[SensitiveParameter] DecapsKey $ourPrivateKey,
+        SignaturePublicKey              $theirPublicKey,
+        #[SensitiveParameter] string    $additionalData = '',
+        string|bool                     $encoding = Halite::ENCODE_BASE64URLSAFE
     ): HiddenString {
-        /** @var HiddenString $ss */
-        $ss = self::getSharedSecret(
-            $ourPrivateKey,
-            $theirPublicKey,
-            false,
-            self::getAsymmetricConfig($ciphertext, $encoding)
-        );
-        $sharedSecretKey = new EncryptionKey($ss);
-        $plaintext = SymmetricCrypto::decryptWithAD(
+        $plaintext = self::unsealWithAD(
             $ciphertext,
-            $sharedSecretKey,
+            $ourPrivateKey,
             $additionalData,
             $encoding
         );
-        unset($sharedSecretKey);
-        return $plaintext;
-    }
-
-    /**
-     * Diffie-Hellman, ECDHE, etc.
-     *
-     * Get a shared secret from a private key you possess and a public key for
-     * the intended message recipient
-     *
-     * @param EncryptionSecretKey $privateKey Private key (yours)
-     * @param EncryptionPublicKey $publicKey  Public key (theirs)
-     * @param bool $get_as_object             Get as a Key object?
-     * @param ?Config $config                 Asymmetric Config
-     *
-     * @return HiddenString|Key
-     *
-     * @throws CannotPerformOperation
-     * @throws InvalidDigestLength
-     * @throws InvalidKey
-     * @throws SodiumException
-     * @throws TypeError
-     */
-    public static function getSharedSecret(
-        #[\SensitiveParameter]
-        EncryptionSecretKey $privateKey,
-        EncryptionPublicKey $publicKey,
-        bool $get_as_object = false,
-        ?Config $config = null
-    ): HiddenString|Key {
-        if (!is_null($config)) {
-            if ($config->HASH_SCALARMULT) {
-                $hiddenString = new HiddenString(
-                    Util::hkdfBlake2b(
-                        sodium_crypto_scalarmult(
-                            $privateKey->getRawKeyMaterial(),
-                            $publicKey->getRawKeyMaterial()
-                        ),
-                        SODIUM_CRYPTO_STREAM_KEYBYTES,
-                        (string) $config->HASH_DOMAIN_SEPARATION
-                    )
-                );
-                if ($get_as_object) {
-                    return new EncryptionKey($hiddenString);
-                }
-                return $hiddenString;
-            }
+        $payload = $plaintext->getString();
+        if (strlen($payload) < Sodium::CRYPTO_SIGN_MLDSA44_BYTES) {
+            throw new InvalidSignature('Missing sender signature');
         }
-
-        $hiddenString = new HiddenString(
-            sodium_crypto_scalarmult(
-                $privateKey->getRawKeyMaterial(),
-                $publicKey->getRawKeyMaterial()
-            )
-        );
-        if ($get_as_object) {
-            return new EncryptionKey($hiddenString);
+        $signature = substr($payload, 0, Sodium::CRYPTO_SIGN_MLDSA44_BYTES);
+        $message = substr($payload, Sodium::CRYPTO_SIGN_MLDSA44_BYTES);
+        if (!Sodium::crypto_sign_mldsa44_verify_detached(
+            $signature,
+            Util::PAE(
+                'Halite|v6|AuthenticatedEncryption',
+                $ourPrivateKey->derivePublicKey()->getRawKeyMaterial(),
+                $additionalData,
+                $message
+            ),
+            $theirPublicKey->getRawKeyMaterial()
+        )) {
+            throw new InvalidSignature('Invalid sender signature');
         }
-        return $hiddenString;
-    }
-
-    /**
-     * Encrypt a message with a target users' public key
-     *
-     * @param HiddenString $plaintext        Message to encrypt
-     * @param EncryptionPublicKey $publicKey Public encryption key
-     * @param string|bool $encoding          Which encoding scheme to use?
-     *
-     * @return string                        Ciphertext
-     *
-     * @throws InvalidType
-     * @throws SodiumException
-     * @throws TypeError
-     */
-    public static function seal(
-        #[\SensitiveParameter]
-        HiddenString $plaintext,
-        EncryptionPublicKey $publicKey,
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
-    ): string {
-        $sealed = sodium_crypto_box_seal(
-            $plaintext->getString(),
-            $publicKey->getRawKeyMaterial()
-        );
-        $encoder = Halite::chooseEncoder($encoding);
-        if ($encoder) {
-            return (string) $encoder($sealed);
-        }
-        return (string) $sealed;
-    }
-
-    /**
-     * Sign a message with our private key
-     *
-     * @param string $message                Message to sign
-     * @param SignatureSecretKey $privateKey Private signing key
-     * @param string|bool $encoding          Which encoding scheme to use?
-     *
-     * @return string Signature (detached)
-     *
-     * @throws InvalidType
-     * @throws SodiumException
-     * @throws TypeError
-     */
-    public static function sign(
-        string $message,
-        #[\SensitiveParameter]
-        SignatureSecretKey $privateKey,
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
-    ): string {
-        $signed = sodium_crypto_sign_detached(
-            $message,
-            $privateKey->getRawKeyMaterial()
-        );
-        $encoder = Halite::chooseEncoder($encoding);
-        if ($encoder) {
-            return (string) $encoder($signed);
-        }
-        return (string) $signed;
-    }
-
-    /**
-     * Sign a message then encrypt it with the recipient's public key.
-     *
-     * @param HiddenString $message           Plaintext message to sign and encrypt
-     * @param SignatureSecretKey $secretKey   Private signing key
-     * @param PublicKey $recipientPublicKey   Public encryption key
-     * @param string|bool $encoding           Which encoding scheme to use?
-     *
-     * @return string
-     *
-     * @throws CannotPerformOperation
-     * @throws InvalidDigestLength
-     * @throws InvalidKey
-     * @throws InvalidMessage
-     * @throws InvalidType
-     * @throws SodiumException
-     * @throws TypeError
-     */
-    public static function signAndEncrypt(
-        HiddenString $message,
-        #[\SensitiveParameter]
-        SignatureSecretKey $secretKey,
-        PublicKey $recipientPublicKey,
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
-    ): string {
-        if ($recipientPublicKey instanceof SignaturePublicKey) {
-            $publicKey = $recipientPublicKey->getEncryptionPublicKey();
-        } elseif ($recipientPublicKey instanceof EncryptionPublicKey) {
-            $publicKey = $recipientPublicKey;
-        } else {
-            // @codeCoverageIgnoreStart
-            throw new InvalidKey('An invalid key type was provided');
-            // @codeCoverageIgnoreEnd
-        }
-        $signature = self::sign($message->getString(), $secretKey, true);
-        $plaintext = new HiddenString($signature . $message->getString());
-        Util::memzero($signature);
-
-        $myEncKey = $secretKey->getEncryptionSecretKey();
-        return self::encrypt($plaintext, $myEncKey, $publicKey, $encoding);
-    }
-
-    /**
-     * Decrypt a sealed message with our private key
-     *
-     * @param string $ciphertext              Encrypted message
-     * @param EncryptionSecretKey $privateKey Private decryption key
-     * @param string|bool $encoding           Which encoding scheme to use?
-     *
-     * @return HiddenString
-     *
-     * @throws InvalidKey
-     * @throws InvalidMessage
-     * @throws InvalidType
-     * @throws SodiumException
-     * @throws TypeError
-     */
-    public static function unseal(
-        string $ciphertext,
-        #[\SensitiveParameter]
-        EncryptionSecretKey $privateKey,
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
-    ): HiddenString {
-        $decoder = Halite::chooseEncoder($encoding, true);
-        if ($decoder) {
-            // We were given hex data:
-            try {
-                /** @var string $ciphertext */
-                $ciphertext = $decoder($ciphertext);
-            } catch (RangeException $ex) {
-                throw new InvalidMessage(
-                    'Invalid character encoding'
-                );
-            }
-        }
-
-        // Get a box keypair (needed by crypto_box_seal_open)
-        $secret_key = $privateKey->getRawKeyMaterial();
-        $public_key = sodium_crypto_box_publickey_from_secretkey($secret_key);
-        $key_pair = sodium_crypto_box_keypair_from_secretkey_and_publickey(
-            $secret_key,
-            $public_key
-        );
-        
-        // Wipe these immediately:
-        Util::memzero($secret_key);
-        Util::memzero($public_key);
-        
-        // Now let's open that sealed box
-        $message = sodium_crypto_box_seal_open(
-            $ciphertext,
-            $key_pair
-        );
-
-        // Always memzero after retrieving a value
-        Util::memzero($key_pair);
-        if (!is_string($message)) {
-            // @codeCoverageIgnoreStart
-            throw new InvalidKey(
-                'Incorrect secret key for this sealed message'
-            );
-            // @codeCoverageIgnoreEnd
-        }
-
-        // We have our encrypted message here
         return new HiddenString($message);
     }
 
     /**
-     * Verify a signed message with the correct public key
-     *
-     * @param string $message               Message to verify
-     * @param SignaturePublicKey $publicKey Public key
-     * @param string $signature             Signature
-     * @param string|bool $encoding         Which encoding scheme to use?
-     *
-     * @return bool
-     *
-     * @throws InvalidSignature
+     * @throws CannotPerformOperation
+     * @throws InvalidDigestLength
+     * @throws InvalidKey
+     * @throws InvalidMessage
+     * @throws InvalidType
+     * @throws RandomException
+     * @throws SodiumException
+     */
+    public static function seal(
+        #[SensitiveParameter] HiddenString $plaintext,
+        EncapsKey                          $publicKey,
+        string|bool                        $encoding = Halite::ENCODE_BASE64URLSAFE
+    ): string {
+        return self::sealWithAD(
+            $plaintext,
+            $publicKey,
+            '',
+            $encoding
+        );
+    }
+
+    /**
+     * @throws CannotPerformOperation
+     * @throws InvalidDigestLength
+     * @throws InvalidKey
+     * @throws InvalidMessage
+     * @throws InvalidType
+     * @throws RandomException
+     * @throws SodiumException
+     */
+    public static function sealWithAD(
+        #[SensitiveParameter] HiddenString $plaintext,
+        EncapsKey                          $publicKey,
+        #[SensitiveParameter] string       $additionalData = '',
+        string|bool                        $encoding = Halite::ENCODE_BASE64URLSAFE
+    ): string {
+        [$encapsulation, $shared] = Sodium::crypto_kem_xwing_enc($publicKey->getRawKeyMaterial());
+        $salt = random_bytes(32);
+        $nonce = random_bytes(24);
+        $config = SymmetricConfig::getConfig(Halite::HALITE_VERSION);
+        try {
+            [$encKey, $authKey] = Util::splitKeys(
+                new EncryptionKey(new HiddenString($shared)),
+                $salt,
+                $config
+            );
+            $encrypted = sodium_crypto_stream_xchacha20_xor($plaintext->getString(), $nonce, $encKey);
+            $header = Halite::HALITE_VERSION . $encapsulation . $salt . $nonce;
+            $tag = sodium_crypto_generichash(
+                Util::PAE(
+                    Halite::HALITE_VERSION,
+                    $encapsulation,
+                    $salt,
+                    $nonce,
+                    $additionalData,
+                    $encrypted
+                ),
+                $authKey,
+                64
+            );
+            return self::encode($header . $encrypted . $tag, $encoding);
+        } finally {
+            Util::memzero($shared);
+            if (isset($encKey)) { Util::memzero($encKey); }
+            if (isset($authKey)) { Util::memzero($authKey); }
+        }
+    }
+
+    /**
+     * @throws CannotPerformOperation
+     * @throws InvalidDigestLength
+     * @throws InvalidKey
+     * @throws InvalidMessage
+     * @throws InvalidType
+     */
+    public static function unseal(
+        string                          $ciphertext,
+        #[SensitiveParameter] DecapsKey $privateKey,
+        string|bool                     $encoding = Halite::ENCODE_BASE64URLSAFE
+    ): HiddenString {
+        return self::unsealWithAD(
+            $ciphertext,
+            $privateKey,
+            '',
+            $encoding
+        );
+    }
+
+    /**
+     * @throws CannotPerformOperation
+     * @throws InvalidDigestLength
+     * @throws InvalidKey
+     * @throws InvalidMessage
+     * @throws InvalidType
+     */
+    public static function unsealWithAD(
+        string                          $ciphertext,
+        #[SensitiveParameter] DecapsKey $privateKey,
+        #[SensitiveParameter] string    $additionalData = '',
+        string|bool                     $encoding = Halite::ENCODE_BASE64URLSAFE
+    ): HiddenString {
+        $raw = self::decode($ciphertext, $encoding);
+        $headerLength = 4 + Sodium::CRYPTO_KEM_XWING_CIPHERTEXTBYTES + 32 + 24;
+        $version = substr($raw, 0, 4);
+        if (strlen($raw) < $headerLength + 64 || !hash_equals($version, Halite::HALITE_VERSION)) {
+            throw new InvalidMessage('Invalid v6 encapsulated message');
+        }
+        $encapsulation = substr($raw, 4, Sodium::CRYPTO_KEM_XWING_CIPHERTEXTBYTES);
+        $saltOffset = 4 + Sodium::CRYPTO_KEM_XWING_CIPHERTEXTBYTES;
+        $salt = substr($raw, $saltOffset, 32);
+        $nonce = substr($raw, $saltOffset + 32, 24);
+        $encrypted = substr($raw, $headerLength, -64);
+        try {
+            $shared = Sodium::crypto_kem_xwing_dec($encapsulation, $privateKey->getRawKeyMaterial());
+            [$encKey, $authKey] = Util::splitKeys(
+                new EncryptionKey(new HiddenString($shared)),
+                $salt,
+                SymmetricConfig::getConfig(Halite::HALITE_VERSION)
+            );
+            $tag = sodium_crypto_generichash(
+                Util::PAE(
+                    Halite::HALITE_VERSION,
+                    $encapsulation,
+                    $salt,
+                    $nonce,
+                    $additionalData,
+                    $encrypted
+                ),
+                $authKey,
+                64
+            );
+            if (!hash_equals($tag, substr($raw, -64))) {
+                throw new InvalidMessage('Invalid message authentication code');
+            }
+            return new HiddenString(sodium_crypto_stream_xchacha20_xor($encrypted, $nonce, $encKey));
+        } catch (SodiumException $ex) {
+            throw new InvalidMessage('Invalid encapsulated message', 0, $ex);
+        } finally {
+            if (isset($shared)) { Util::memzero($shared); }
+            if (isset($encKey)) { Util::memzero($encKey); }
+            if (isset($authKey)) { Util::memzero($authKey); }
+        }
+    }
+
+    /**
      * @throws InvalidType
      * @throws SodiumException
-     * @throws TypeError
+     */
+    public static function sign(
+        string                                   $message,
+        #[SensitiveParameter] SignatureSecretKey $privateKey,
+        string|bool                              $encoding = Halite::ENCODE_BASE64URLSAFE
+    ): string {
+        return self::encode(Sodium::crypto_sign_mldsa44_detached(
+            Util::PAE('Halite|v6|Signature', $message),
+            $privateKey->getExpandedSecretKey()->getString()
+        ), $encoding);
+    }
+
+    /**
+     * @throws InvalidMessage
+     * @throws InvalidSignature
+     * @throws InvalidType
      */
     public static function verify(
         string $message,
@@ -475,78 +327,52 @@ final class Crypto
         string $signature,
         string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
     ): bool {
-        $decoder = Halite::chooseEncoder($encoding, true);
-        if ($decoder) {
-            // We were given hex data:
-            /** @var string $signature */
-            $signature = $decoder($signature);
+        $raw = self::decode($signature, $encoding);
+        if (strlen($raw) !== Sodium::CRYPTO_SIGN_MLDSA44_BYTES) {
+            throw new InvalidSignature('Signature is not the correct length; is it encoded?');
         }
-        if (Binary::safeStrlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES) {
-            // @codeCoverageIgnoreStart
-            throw new InvalidSignature(
-                'Signature is not the correct length; is it encoded?'
-            );
-            // @codeCoverageIgnoreEnd
-        }
-        
-        return sodium_crypto_sign_verify_detached(
-            $signature,
-            $message,
+        return Sodium::crypto_sign_mldsa44_verify_detached(
+            $raw,
+            Util::PAE('Halite|v6|Signature', $message),
             $publicKey->getRawKeyMaterial()
         );
     }
 
     /**
-     * Decrypt a message, then verify its signature.
-     *
-     * @param string $ciphertext                   Plaintext message to sign and encrypt
-     * @param SignaturePublicKey $senderPublicKey  Private signing key
-     * @param SecretKey $givenSecretKey            Public encryption key
-     * @param string|bool $encoding                Which encoding scheme to use?
-     *
-     * @return HiddenString
-     *
+     * @throws CannotPerformOperation
+     * @throws InvalidDigestLength
+     * @throws InvalidKey
+     * @throws InvalidMessage
+     * @throws RandomException
+     * @throws SodiumException
+     */
+    public static function signAndEncrypt(
+        #[SensitiveParameter] HiddenString       $message,
+        #[SensitiveParameter] SignatureSecretKey $secretKey,
+        EncapsKey                                $recipientPublicKey,
+        string|bool                              $encoding = Halite::ENCODE_BASE64URLSAFE
+    ): string {
+        return self::encrypt($message, $secretKey, $recipientPublicKey, $encoding);
+    }
+
+    /**
      * @throws CannotPerformOperation
      * @throws InvalidDigestLength
      * @throws InvalidKey
      * @throws InvalidMessage
      * @throws InvalidSignature
-     * @throws InvalidType
      * @throws SodiumException
-     * @throws TypeError
      */
     public static function verifyAndDecrypt(
-        string $ciphertext,
-        SignaturePublicKey $senderPublicKey,
-        #[\SensitiveParameter]
-        SecretKey $givenSecretKey,
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
+        string                          $ciphertext,
+        SignaturePublicKey              $senderPublicKey,
+        #[SensitiveParameter] DecapsKey $givenSecretKey,
+        string|bool                     $encoding = Halite::ENCODE_BASE64URLSAFE
     ): HiddenString {
-        if ($givenSecretKey instanceof SignatureSecretKey) {
-            $secretKey = $givenSecretKey->getEncryptionSecretKey();
-        } elseif ($givenSecretKey instanceof EncryptionSecretKey) {
-            $secretKey = $givenSecretKey;
-        } else {
-            throw new InvalidKey('An invalid key type was provided');
-        }
-        $senderEncKey = $senderPublicKey->getEncryptionPublicKey();
-        $decrypted = self::decrypt($ciphertext, $secretKey, $senderEncKey, $encoding);
-        $signature = Binary::safeSubstr($decrypted->getString(), 0, SODIUM_CRYPTO_SIGN_BYTES);
-        $message = Binary::safeSubstr($decrypted->getString(), SODIUM_CRYPTO_SIGN_BYTES);
-        if (!self::verify($message, $senderPublicKey, $signature, true)) {
-            throw new InvalidSignature('Invalid signature for decrypted message');
-        }
-        return new HiddenString($message);
+        return self::decrypt($ciphertext, $givenSecretKey, $senderPublicKey, $encoding);
     }
 
     /**
-     * Get the Asymmetric configuration expected for this Halite version
-     *
-     * @param string $ciphertext
-     * @param string|bool $encoding
-     *
-     * @return Config
-     *
      * @throws InvalidMessage
      * @throws InvalidType
      */
@@ -554,25 +380,29 @@ final class Crypto
         string $ciphertext,
         string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
     ): Config {
+        return Config::getConfig(substr(self::decode($ciphertext, $encoding), 0, 4));
+    }
+
+    /**
+     * @throws InvalidType
+     */
+    private static function encode(string $raw, string|bool $encoding): string
+    {
+        $encoder = Halite::chooseEncoder($encoding);
+        return $encoder ? (string) $encoder($raw) : $raw;
+    }
+
+    /**
+     * @throws InvalidMessage
+     * @throws InvalidType
+     */
+    private static function decode(string $encoded, string|bool $encoding): string
+    {
         $decoder = Halite::chooseEncoder($encoding, true);
-        if (is_callable($decoder)) {
-            // We were given encoded data:
-            // @codeCoverageIgnoreStart
-            try {
-                /** @var string $ciphertext */
-                $ciphertext = $decoder($ciphertext);
-            } catch (RangeException $ex) {
-                throw new InvalidMessage(
-                    'Invalid character encoding'
-                );
-            }
-            // @codeCoverageIgnoreEnd
+        try {
+            return $decoder ? (string) $decoder($encoded) : $encoded;
+        } catch (\RangeException $ex) {
+            throw new InvalidMessage('Invalid character encoding', 0, $ex);
         }
-        $version = Binary::safeSubstr(
-            $ciphertext,
-            0,
-            Halite::VERSION_TAG_LEN
-        );
-        return Config::getConfig($version);
     }
 }

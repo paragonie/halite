@@ -48,8 +48,8 @@ The [`File`](Classes/File.md) API looks like this:
 * `File::checksum`(`file`, [`AuthenticationKey?`](Classes/Symmetric/AuthenticationKey.md), `bool?`): `string`
 * `File::encrypt`(`file`, `file`, [`EncryptionKey`](Classes/Symmetric/EncryptionKey.md))
 * `File::decrypt`(`file`, `file`, [`EncryptionKey`](Classes/Symmetric/EncryptionKey.md))
-* `File::seal`(`file`, `file`, [`EncryptionPublicKey`](Classes/Asymmetric/EncryptionPublicKey.md))
-* `File::unseal`(`file`, `file`, [`EncryptionSecretKey`](Classes/Asymmetric/EncryptionSecretKey.md))
+* `File::seal`(`file`, `file`, [`EncapsKey`](Classes/Asymmetric/EncapsKey.md))
+* `File::unseal`(`file`, `file`, [`DecapsKey`](Classes/Asymmetric/DecapsKey.md))
 * `File::sign`(`file`, [`SignatureSecretKey`](Classes/Asymmetric/SignatureSecretKey.md)): `string`
 * `File::verify`(`file`, [`SignaturePublicKey`](Classes/Asymmetric/SignaturePublicKey.md)): `bool`
 
@@ -116,7 +116,7 @@ This feature encrypts files with a public key so that they can be  decrypted
 offline with a secret key.
 
 ```php
-$seal_keypair = \ParagonIE\Halite\KeyFactory::generateEncryptionKeyPair();
+$seal_keypair = \ParagonIE\Halite\KeyFactory::generateEncapsulationKeyPair();
 $seal_secret = $seal_keypair->getSecretKey();
 $seal_public = $seal_keypair->getPublicKey();
 ```

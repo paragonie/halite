@@ -14,9 +14,8 @@ use ParagonIE\Halite\Alerts\{
     InvalidType
 };
 use ParagonIE\Halite\{
-    Asymmetric\Crypto as AsymmetricCrypto,
-    Asymmetric\EncryptionPublicKey,
-    Asymmetric\EncryptionSecretKey,
+    Asymmetric\EncapsKey,
+    Asymmetric\DecapsKey,
     Asymmetric\SignaturePublicKey,
     Asymmetric\SignatureSecretKey,
     Contract\StreamInterface,
@@ -33,11 +32,9 @@ use Error;
 use Throwable;
 use TypeError;
 use SodiumException;
+use ParagonIE_Sodium_Compat as Sodium;
 use const
-    SODIUM_CRYPTO_AUTH_KEYBYTES,
-    SODIUM_CRYPTO_BOX_PUBLICKEYBYTES,
     SODIUM_CRYPTO_GENERICHASH_BYTES_MAX,
-    SODIUM_CRYPTO_SECRETBOX_KEYBYTES,
     SODIUM_CRYPTO_STREAM_NONCEBYTES;
 use function
     array_shift,
@@ -45,11 +42,9 @@ use function
     is_string,
     pack,
     random_bytes,
-    sodium_crypto_generichash,
     sodium_crypto_generichash_init,
     sodium_crypto_generichash_update,
     sodium_crypto_generichash_final,
-    sodium_crypto_scalarmult,
     sodium_increment;
 
 /**
@@ -133,8 +128,8 @@ final class File
     /**
      * @param string|ReadOnlyFile $input
      * @param string|MutableFile $output
-     * @param EncryptionPublicKey $recipientPK
-     * @param EncryptionSecretKey $senderSK
+     * @param EncapsKey $recipientPK
+     * @param SignatureSecretKey $senderSK
      * @param string|null $aad
      * @return int
      *
@@ -151,54 +146,37 @@ final class File
     public static function asymmetricEncrypt(
         string|ReadOnlyFile $input,
         string|MutableFile $output,
-        EncryptionPublicKey $recipientPK,
-        EncryptionSecretKey $senderSK,
+        EncapsKey $recipientPK,
+        #[\SensitiveParameter] SignatureSecretKey $senderSK,
         ?string $aad = null
     ): int {
+        $temporary = self::temporaryFile();
         try {
-            $key = new EncryptionKey(
-                new HiddenString(
-                    sodium_crypto_generichash(
-                        sodium_crypto_scalarmult(
-                            $senderSK->getRawKeyMaterial(),
-                            $recipientPK->getRawKeyMaterial()
-                        ) .
-                        $senderSK->derivePublicKey()->getRawKeyMaterial() .
-                        $recipientPK->getRawKeyMaterial()
-                    )
-                )
+            $readOnly = $input instanceof ReadOnlyFile ? $input : new ReadOnlyFile($input);
+            $staging = new MutableFile($temporary);
+            // Reserve the signature prefix and hash each chunk as it is copied.
+            $staging->writeBytes(str_repeat("\0", Sodium::CRYPTO_SIGN_MLDSA44_BYTES));
+            $digest = self::checksumData($readOnly, $senderSK->derivePublicKey(), true, $staging);
+            $signature = Sodium::crypto_sign_mldsa44_detached(
+                Util::PAE('Halite|v6|AuthenticatedFile', $recipientPK->getRawKeyMaterial(), $aad ?? '', $digest),
+                $senderSK->getExpandedSecretKey()->getString()
             );
-            if ($input instanceof ReadOnlyFile) {
-                $readOnly = $input;
-            } else {
-                $readOnly = new ReadOnlyFile($input);
-            }
-            if ($output instanceof MutableFile) {
-                $mutable = $output;
-            } else {
-                $mutable = new MutableFile($output);
-            }
-            return self::encryptData(
-                $readOnly,
-                $mutable,
-                $key,
-                $aad
-            );
+            $staging->reset();
+            $staging->writeBytes($signature);
+            $staging->close();
+            return self::seal($temporary, $output, $recipientPK, $aad);
         } finally {
-            if (isset($readOnly)) {
-                $readOnly->close();
-            }
-            if (isset($mutable)) {
-                $mutable->close();
-            }
+            if (isset($staging)) { $staging->close(); }
+            if (isset($readOnly)) { $readOnly->close(); }
+            unlink($temporary);
         }
     }
 
     /**
      * @param string|ReadOnlyFile $input
      * @param string|MutableFile $output
-     * @param EncryptionSecretKey $recipientSK
-     * @param EncryptionPublicKey $senderPK
+     * @param DecapsKey $recipientSK
+     * @param SignaturePublicKey $senderPK
      * @param string|null $aad
      * @return bool
      *
@@ -215,47 +193,60 @@ final class File
     public static function asymmetricDecrypt(
         string|ReadOnlyFile $input,
         string|MutableFile $output,
-        EncryptionSecretKey $recipientSK,
-        EncryptionPublicKey $senderPK,
+        #[\SensitiveParameter] DecapsKey $recipientSK,
+        SignaturePublicKey $senderPK,
         ?string $aad = null
     ): bool {
+        $temporary = self::temporaryFile();
         try {
-            $key = new EncryptionKey(
-                new HiddenString(
-                    sodium_crypto_generichash(
-                        sodium_crypto_scalarmult(
-                            $recipientSK->getRawKeyMaterial(),
-                            $senderPK->getRawKeyMaterial()
-                        ) .
-                        $senderPK->getRawKeyMaterial() .
-                        $recipientSK->derivePublicKey()->getRawKeyMaterial()
-                    )
-                )
-            );
-            if ($input instanceof ReadOnlyFile) {
-                $readOnly = $input;
-            } else {
-                $readOnly = new ReadOnlyFile($input);
+            self::unseal($input, $temporary, $recipientSK, $aad);
+            $readOnly = new ReadOnlyFile($temporary);
+            if ($readOnly->remainingBytes() < Sodium::CRYPTO_SIGN_MLDSA44_BYTES) {
+                throw new InvalidSignature('Missing file signature');
             }
-            if ($output instanceof MutableFile) {
-                $mutable = $output;
-            } else {
-                $mutable = new MutableFile($output);
+            $signature = $readOnly->readBytes(Sodium::CRYPTO_SIGN_MLDSA44_BYTES);
+            $digest = self::checksumData($readOnly, $senderPK, true);
+            if (!Sodium::crypto_sign_mldsa44_verify_detached(
+                $signature,
+                Util::PAE(
+                    'Halite|v6|AuthenticatedFile',
+                    $recipientSK->derivePublicKey()->getRawKeyMaterial(),
+                        $aad ?? '',
+                    $digest
+                ),
+                $senderPK->getRawKeyMaterial()
+            )) {
+                throw new InvalidSignature('Invalid sender signature');
             }
-            return self::decryptData(
-                $readOnly,
-                $mutable,
-                $key,
-                $aad
-            );
+            $readOnly->reset(Sodium::CRYPTO_SIGN_MLDSA44_BYTES);
+            $mutable = $output instanceof MutableFile ? $output : new MutableFile($output);
+            while ($readOnly->getPos() < $readOnly->getSize()) {
+                min(1048576, $readOnly->remainingBytes())
+                    |> $readOnly->readBytes(...)
+                    |> $mutable->writeBytes(...);
+            }
+            return true;
         } finally {
-            if (isset($readOnly)) {
-                $readOnly->close();
-            }
-            if (isset($mutable)) {
-                $mutable->close();
-            }
+            if (isset($readOnly)) { $readOnly->close(); }
+            if (isset($mutable)) { $mutable->close(); }
+            unlink($temporary);
         }
+    }
+
+    /**
+     * @throws CannotPerformOperation
+     */
+    private static function temporaryFile(): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'halite-v6-');
+        if ($path === false) {
+            throw new CannotPerformOperation('Cannot create temporary file');
+        }
+        if (!chmod($path, 0600)) {
+            unlink($path);
+            throw new CannotPerformOperation('Cannot secure temporary file');
+        }
+        return $path;
     }
 
     /**
@@ -368,7 +359,7 @@ final class File
      *
      * @param string|ReadOnlyFile $input     Input file
      * @param string|MutableFile $output     Output file
-     * @param EncryptionPublicKey $publicKey Recipient's encryption public key
+     * @param EncapsKey $publicKey Recipient's encryption public key
      * @param string|null $aad               Additional authenticated data
      * @return int
      *
@@ -384,7 +375,7 @@ final class File
     public static function seal(
         string|ReadOnlyFile $input,
         string|MutableFile $output,
-        EncryptionPublicKey $publicKey,
+        EncapsKey $publicKey,
         ?string $aad = null
     ): int {
         try {
@@ -418,11 +409,11 @@ final class File
      * Decrypt a file using anonymous public-key encryption. Ciphertext
      * integrity is still assured thanks to the Encrypt-then-MAC construction.
      *
-     * @param string|ReadOnlyFile $input     Input file
-     * @param string|MutableFile $output     Output file
-     * @param EncryptionSecretKey $secretKey Recipient's encryption secret key
-     * @param string|null $aad               Additional authenticated data
-     * @return bool                          TRUE on success
+     * @param string|ReadOnlyFile $input  Input file
+     * @param string|MutableFile $output  Output file
+     * @param DecapsKey $secretKey        Recipient's encryption secret key
+     * @param string|null $aad            Additional authenticated data
+     * @return bool                       TRUE on success
      *
      * @throws CannotPerformOperation
      * @throws FileAccessDenied
@@ -438,7 +429,7 @@ final class File
     public static function unseal(
         string|ReadOnlyFile $input,
         string|MutableFile $output,
-        EncryptionSecretKey $secretKey,
+        DecapsKey $secretKey,
         ?string $aad = null
     ): bool {
         try {
@@ -469,12 +460,8 @@ final class File
     }
 
     /**
-     * Calculate a digital signature (Ed25519) of a file
-     *
-     * Specifically:
-     * 1. Calculate the BLAKE2b-512 checksum of the file, with the signer's
-     *    Ed25519 public key used as a BLAKE2b key.
-     * 2. Sign the checksum with Ed25519, using the corresponding public key.
+     * Calculate an ML-DSA-44 signature of a domain-separated file digest.
+     * The public key is included as a framed hash prefix, not as a BLAKE2b key.
      *
      * @param string|ReadOnlyFile $filename File name or ReadOnlyFile object
      * @param SignatureSecretKey $secretKey Secret key for digital signatures
@@ -487,7 +474,7 @@ final class File
      * @throws InvalidKey
      * @throws InvalidMessage
      * @throws InvalidType
-     * @throws TypeError
+     * @throws SodiumException
      */
     public static function sign(
         string|ReadOnlyFile $filename,
@@ -591,7 +578,8 @@ final class File
     protected static function checksumData(
         StreamInterface $fileStream,
         ?Key $key = null,
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
+        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE,
+        ?MutableFile $copyTo = null
     ): string {
         $config = self::getConfig(
             Halite::HALITE_VERSION_FILE,
@@ -607,9 +595,10 @@ final class File
             );
         } elseif($config->CHECKSUM_PUBKEY && ($key instanceof SignaturePublicKey)) {
             // In version 2, we use the public key as a hash key
-            $state = sodium_crypto_generichash_init(
-                $key->getRawKeyMaterial(),
-                (int) $config->HASH_LEN
+            $state = sodium_crypto_generichash_init('', (int) $config->HASH_LEN);
+            sodium_crypto_generichash_update(
+                $state,
+                Util::PAE('Halite|v6|FileDigest', $key->getRawKeyMaterial())
             );
         // @codeCoverageIgnoreStart
         } elseif (isset($key)) {
@@ -637,6 +626,7 @@ final class File
             }
             $read = $fileStream->readBytes($amount_to_read);
             sodium_crypto_generichash_update($state, $read);
+            $copyTo?->writeBytes($read);
         }
 
         // 3. Do we want a raw checksum?
@@ -686,6 +676,7 @@ final class File
     ): int {
         /** @var SymmetricConfig $config */
         $config = self::getConfig(Halite::HALITE_VERSION_FILE, 'encrypt');
+        $aad ??= '';
 
         // Generate a nonce and HKDF salt
         // @codeCoverageIgnoreStart
@@ -715,11 +706,11 @@ final class File
         );
 
         // VERSION 2+ uses BMAC
-        $mac = sodium_crypto_generichash_init($authKey);
+        $mac = sodium_crypto_generichash_init($authKey, (int) $config->MAC_SIZE);
         // Number of pieces that go into MAC (header, first nonce, salt, ciphertext) -> 4
         if ($config->USE_PAE) {
             // Number of pieces:
-            sodium_crypto_generichash_update($mac, pack('P', is_null($aad) ? 4 : 5));
+            sodium_crypto_generichash_update($mac, pack('P', 5));
 
             // Length followed by piece:
             sodium_crypto_generichash_update($mac, pack('P', Halite::VERSION_TAG_LEN));
@@ -728,11 +719,8 @@ final class File
             sodium_crypto_generichash_update($mac, $firstNonce);
             sodium_crypto_generichash_update($mac, pack('P', $config->HKDF_SALT_LEN));
             sodium_crypto_generichash_update($mac, $hkdfSalt);
-            if (!is_null($aad)) {
-                sodium_crypto_generichash_update($mac, pack('P', Binary::safeStrlen($aad)));
-                // Bind the AAD contents in the newer file format.
-                sodium_crypto_generichash_update($mac, $aad);
-            }
+            sodium_crypto_generichash_update($mac, pack('P', Binary::safeStrlen($aad)));
+            sodium_crypto_generichash_update($mac, $aad);
             sodium_crypto_generichash_update($mac, pack('P', $input->remainingBytes()));
         } else {
             // Legacy version: No PAE
@@ -799,6 +787,9 @@ final class File
         // Load the config
         /** @var SymmetricConfig $config */
         $config = self::getConfig($header, 'encrypt');
+        if ($header === Halite::HALITE_VERSION_FILE) {
+            $aad ??= '';
+        }
 
         // Is this shorter than an encrypted empty string?
         if ($input->getSize() < $config->SHORTEST_CIPHERTEXT_LENGTH) {
@@ -815,7 +806,7 @@ final class File
         list ($encKey, $authKey) = Util::splitKeys($key, $hkdfSalt, $config);
 
         // VERSION 2+ uses BMAC
-        $mac = sodium_crypto_generichash_init($authKey);
+        $mac = sodium_crypto_generichash_init($authKey, (int) $config->MAC_SIZE);
         if ($config->USE_PAE) {
             // Number of pieces:
             sodium_crypto_generichash_update($mac, pack('P', is_null($aad) ? 4 : 5));
@@ -888,7 +879,7 @@ final class File
      *
      * @param ReadOnlyFile $input
      * @param MutableFile $output
-     * @param EncryptionPublicKey $publicKey
+     * @param EncapsKey $publicKey
      * @param ?string $aad
      * @return int
      *
@@ -904,112 +895,44 @@ final class File
     protected static function sealData(
         ReadOnlyFile $input,
         MutableFile $output,
-        EncryptionPublicKey $publicKey,
+        EncapsKey $publicKey,
         ?string $aad = null
     ): int {
-        // Generate a new keypair for this encryption
-        $ephemeralKeyPair = KeyFactory::generateEncryptionKeyPair();
-        $ephSecret = $ephemeralKeyPair->getSecretKey();
-        $ephPublic = $ephemeralKeyPair->getPublicKey();
-        unset($ephemeralKeyPair);
-
-        // Calculate the shared secret key
-        $sharedSecretKey = AsymmetricCrypto::getSharedSecret(
-            $ephSecret,
-            $publicKey,
-            true,
-            AsymmetricCrypto::getAsymmetricConfig(Halite::HALITE_VERSION_FILE, true)
-        );
-        // @codeCoverageIgnoreStart
-        if (!($sharedSecretKey instanceof EncryptionKey)) {
-            throw new TypeError('Shared secret is the wrong key type.');
-        }
-        // @codeCoverageIgnoreEnd
-
-        // Destroy the secret key after we have the shared secret
-        unset($ephSecret);
-
-        // Load the configuration
+        [$encapsulation, $shared] = Sodium::crypto_kem_xwing_enc($publicKey->getRawKeyMaterial());
         $config = self::getConfig(Halite::HALITE_VERSION_FILE, 'seal');
-
-        // Generate a nonce as per crypto_box_seal
-        $nonce = sodium_crypto_generichash(
-            $ephPublic->getRawKeyMaterial() . $publicKey->getRawKeyMaterial(),
-            '',
-            SODIUM_CRYPTO_STREAM_NONCEBYTES
-        );
-
-        // Generate a random HKDF salt
-        $hkdfSalt = random_bytes((int) $config->HKDF_SALT_LEN);
-
-        // Split the keys
-        /**
-         * @var string $encKey
-         * @var string $authKey
-         */
-        list ($encKey, $authKey) = Util::splitKeys($sharedSecretKey, $hkdfSalt, $config);
-
-        // Write the header:
-        $output->writeBytes(
-            Halite::HALITE_VERSION_FILE,
-            Halite::VERSION_TAG_LEN
-        );
-        $output->writeBytes(
-            $ephPublic->getRawKeyMaterial(),
-            SODIUM_CRYPTO_BOX_PUBLICKEYBYTES
-        );
-        $output->writeBytes(
-            $hkdfSalt,
-            (int) $config->HKDF_SALT_LEN
-        );
-
-        // VERSION 2+
-        $mac = sodium_crypto_generichash_init($authKey);
-        Util::memzero($authKey);
-        if ($config->USE_PAE) {
-            // Number of pieces:
-            sodium_crypto_generichash_update($mac, pack('P', is_null($aad) ? 4 : 5));
-
-            // Length followed by piece:
-            sodium_crypto_generichash_update($mac, pack('P', Halite::VERSION_TAG_LEN));
-            sodium_crypto_generichash_update($mac, Halite::HALITE_VERSION_FILE);
-            sodium_crypto_generichash_update($mac, pack('P', SODIUM_CRYPTO_BOX_PUBLICKEYBYTES));
-            sodium_crypto_generichash_update($mac, $ephPublic->getRawKeyMaterial());
-            sodium_crypto_generichash_update($mac, pack('P', $config->HKDF_SALT_LEN));
-            sodium_crypto_generichash_update($mac, $hkdfSalt);
-            if (!is_null($aad)) {
-                sodium_crypto_generichash_update($mac, pack('P', Binary::safeStrlen($aad)));
-                // Bind the AAD contents in the newer file format.
-                sodium_crypto_generichash_update($mac, $aad);
-            }
-            sodium_crypto_generichash_update($mac, pack('P', $input->remainingBytes()));
-        } else {
-            // Legacy version: No PAE
-            sodium_crypto_generichash_update($mac, Halite::HALITE_VERSION_FILE);
-            sodium_crypto_generichash_update($mac, $ephPublic->getRawKeyMaterial());
-            sodium_crypto_generichash_update($mac, $hkdfSalt);
+        $nonce = random_bytes(24);
+        $salt = random_bytes(32);
+        try {
+            [$encKey, $authKey] = Util::splitKeys(new EncryptionKey(new HiddenString($shared)), $salt, $config);
+            $header = Halite::HALITE_VERSION_FILE . $nonce . $salt . $encapsulation;
+            $output->writeBytes($header);
+            $mac = sodium_crypto_generichash_init($authKey, 64);
+            // Six PAE pieces: five header/AAD pieces followed by streamed ciphertext.
+            sodium_crypto_generichash_update(
+                $mac,
+                pack('P', 6) .
+                    substr(Util::PAE(
+                        Halite::HALITE_VERSION_FILE,
+                        $nonce,
+                        $salt,
+                        $encapsulation,
+                        $aad ?? ''
+                    ), 8) .
+                pack('P', $input->remainingBytes())
+            );
+            return self::streamEncrypt(
+                $input,
+                $output,
+                new EncryptionKey(new HiddenString($encKey)),
+                $nonce,
+                $mac,
+                $config
+            );
+        } finally {
+            Util::memzero($shared);
+            if (isset($encKey)) { Util::memzero($encKey); }
+            if (isset($authKey)) { Util::memzero($authKey); }
         }
-        if (!is_string($mac)) {
-            throw new CannotPerformOperation('Internal error with BLAKE2b implementation');
-        }
-
-        unset($ephPublic);
-        Util::memzero($hkdfSalt);
-
-        $ret = self::streamEncrypt(
-            $input,
-            $output,
-            new EncryptionKey(
-                new HiddenString($encKey)
-            ),
-            (string) $nonce,
-            (string) $mac,
-            $config
-        );
-        Util::memzero($encKey);
-        unset($encKey);
-        unset($nonce);
-        return $ret;
     }
 
     /**
@@ -1017,7 +940,7 @@ final class File
      *
      * @param ReadOnlyFile $input
      * @param MutableFile $output
-     * @param EncryptionSecretKey $secretKey
+     * @param DecapsKey $secretKey
      * @param ?string $aad
      * @return bool
      *
@@ -1029,139 +952,61 @@ final class File
      * @throws InvalidKey
      * @throws InvalidMessage
      * @throws InvalidType
-     * @throws TypeError
-     * @throws SodiumException
      */
     protected static function unsealData(
         ReadOnlyFile $input,
         MutableFile $output,
-        EncryptionSecretKey $secretKey,
+        DecapsKey $secretKey,
         ?string $aad = null
     ): bool {
-        $publicKey = $secretKey
-            ->derivePublicKey();
-
-        // Is the file at least as long as a header?
-        if ($input->getSize() < Halite::VERSION_TAG_LEN) {
-            throw new InvalidMessage(
-                "Input file is too small to have been encrypted by Halite."
-            );
+        $input->reset(0);
+        if ($input->remainingBytes() < 4) {
+            throw new InvalidMessage('Input file is too small to have been encrypted by Halite.');
         }
-
-        // Parse the header, ensuring we get 4 bytes
-        $header = $input->readBytes(Halite::VERSION_TAG_LEN);
-
-        // Load the config
-        $config = self::getConfig($header, 'seal');
-
+        $version = $input->readBytes(4);
+        $config = self::getConfig($version, 'seal');
         if ($input->getSize() < $config->SHORTEST_CIPHERTEXT_LENGTH) {
-            throw new InvalidMessage(
-                "Input file is too small to have been encrypted by Halite."
+            throw new InvalidMessage('Input file is too small to have been encrypted by Halite.');
+        }
+        $nonce = $input->readBytes(24);
+        $salt = $input->readBytes(32);
+        $encapsulation = $input->readBytes(Sodium::CRYPTO_KEM_XWING_CIPHERTEXTBYTES);
+        try {
+            $shared = Sodium::crypto_kem_xwing_dec($encapsulation, $secretKey->getRawKeyMaterial());
+            [$encKey, $authKey] = Util::splitKeys(new EncryptionKey(new HiddenString($shared)), $salt, $config);
+            $mac = sodium_crypto_generichash_init($authKey, 64);
+            // Six PAE pieces: five header/AAD pieces followed by streamed ciphertext.
+            sodium_crypto_generichash_update($mac,
+                pack('P', 6) .
+                    substr(
+                        Util::PAE(
+                            $version,
+                            $nonce,
+                            $salt,
+                            $encapsulation,
+                                $aad ?? ''
+                        ),
+                        8
+                    ) .
+                    pack('P', $input->remainingBytes() - 64)
             );
-        }
-        // Let's grab the public key and salt
-        $ephPublic = $input->readBytes((int) $config->PUBLICKEY_BYTES);
-        $hkdfSalt = $input->readBytes((int) $config->HKDF_SALT_LEN);
-
-        // Generate the same nonce, as per sealData()
-        $nonce = sodium_crypto_generichash(
-            $ephPublic . $publicKey->getRawKeyMaterial(),
-            '',
-            SODIUM_CRYPTO_STREAM_NONCEBYTES
-        );
-
-        // Create a key object out of the public key:
-        $ephemeral = new EncryptionPublicKey(
-            new HiddenString($ephPublic)
-        );
-
-        $key = AsymmetricCrypto::getSharedSecret(
-            $secretKey,
-            $ephemeral,
-            true,
-            AsymmetricCrypto::getAsymmetricConfig($header, true)
-        );
-        // @codeCoverageIgnoreStart
-        if (!($key instanceof EncryptionKey)) {
-            throw new TypeError();
-        }
-        // @codeCoverageIgnoreEnd
-        unset($ephemeral);
-
-        /**
-         * @var string $encKey
-         * @var string $authKey
-         */
-        list ($encKey, $authKey) = Util::splitKeys($key, $hkdfSalt, $config);
-        // We no longer need the original key after we split it
-        unset($key);
-
-        $mac = sodium_crypto_generichash_init($authKey);
-
-        if ($config->USE_PAE) {
-            // Number of pieces:
-            sodium_crypto_generichash_update($mac, pack('P', is_null($aad) ? 4 : 5));
-
-            // Length followed by piece:
-            sodium_crypto_generichash_update($mac, pack('P', Halite::VERSION_TAG_LEN));
-            sodium_crypto_generichash_update($mac, $header);
-            sodium_crypto_generichash_update($mac, pack('P', SODIUM_CRYPTO_BOX_PUBLICKEYBYTES));
-            sodium_crypto_generichash_update($mac, $ephPublic);
-            sodium_crypto_generichash_update($mac, pack('P', $config->HKDF_SALT_LEN));
-            sodium_crypto_generichash_update($mac, $hkdfSalt);
-            if (!is_null($aad)) {
-                sodium_crypto_generichash_update($mac, pack('P', Binary::safeStrlen($aad)));
-                if ($config->HALITE_5_AAD_COMPAT) {
-                    // Legacy AAD behavior, retained for reading old files:
-                    trigger_error(
-                        'Please re-encrypt this to ensure it is properly bound to AAD',
-                        E_USER_WARNING
-                    );
-                    sodium_crypto_generichash_update($mac, pack('P', $aad));
-                } else {
-                    // correct behavior:
-                    sodium_crypto_generichash_update($mac, $aad);
-                }
-            }
-            sodium_crypto_generichash_update(
+            $chunks = self::streamVerify($input, Util::safeStrcpy($mac), $config);
+            return self::streamDecrypt(
+                $input,
+                $output,
+                new EncryptionKey(new HiddenString($encKey)),
+                $nonce,
                 $mac,
-                pack('P', $input->remainingBytes() - ((int) $config->MAC_SIZE))
+                $config,
+                $chunks
             );
-        } else {
-            // Legacy version: No PAE
-            sodium_crypto_generichash_update($mac, $header);
-            sodium_crypto_generichash_update($mac, $ephPublic);
-            sodium_crypto_generichash_update($mac, $hkdfSalt);
+        } catch (SodiumException $ex) {
+            throw new InvalidMessage('Invalid encapsulated file', 0, $ex);
+        } finally {
+            if (isset($shared)) { Util::memzero($shared); }
+            if (isset($encKey)) { Util::memzero($encKey); }
+            if (isset($authKey)) { Util::memzero($authKey); }
         }
-        if (!is_string($mac)) {
-            throw new CannotPerformOperation('Internal error with BLAKE2b implementation');
-        }
-
-        $oldMACs = self::streamVerify($input, Util::safeStrcpy($mac), $config);
-
-        // We no longer need these:
-        Util::memzero($authKey);
-        Util::memzero($hkdfSalt);
-
-        $ret = self::streamDecrypt(
-            $input,
-            $output,
-            new EncryptionKey(
-                new HiddenString($encKey)
-            ),
-            $nonce,
-            $mac,
-            $config,
-            $oldMACs
-        );
-
-        Util::memzero($encKey);
-        unset($encKey);
-        unset($nonce);
-        unset($mac);
-        unset($config);
-        unset($oldMACs);
-        return $ret;
     }
 
     /**
@@ -1178,7 +1023,7 @@ final class File
      * @throws InvalidKey
      * @throws InvalidMessage
      * @throws InvalidType
-     * @throws TypeError
+     * @throws SodiumException
      */
     protected static function signData(
         ReadOnlyFile $input,
@@ -1190,11 +1035,12 @@ final class File
             $secretKey->derivePublicKey(),
             true
         );
-        return AsymmetricCrypto::sign(
-            $checksum,
-            $secretKey,
-            $encoding
+        $signature = Sodium::crypto_sign_mldsa44_detached(
+            Util::PAE('Halite|v6|FileSignature', $checksum),
+            $secretKey->getExpandedSecretKey()->getString()
         );
+        $encoder = Halite::chooseEncoder($encoding);
+        return $encoder ? (string) $encoder($signature) : $signature;
     }
 
     /**
@@ -1224,11 +1070,13 @@ final class File
         string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
     ): bool {
         $checksum = self::checksumData($input, $publicKey, true);
-        return AsymmetricCrypto::verify(
-            $checksum,
-            $publicKey,
-            $signature,
-            $encoding
+        $decoder = Halite::chooseEncoder($encoding, true);
+        $raw = $decoder ? (string) $decoder($signature) : $signature;
+        if (strlen($raw) !== Sodium::CRYPTO_SIGN_MLDSA44_BYTES) {
+            throw new InvalidSignature('Invalid file signature length');
+        }
+        return Sodium::crypto_sign_mldsa44_verify_detached(
+            $raw, Util::PAE('Halite|v6|FileSignature', $checksum), $publicKey->getRawKeyMaterial()
         );
     }
 
@@ -1284,6 +1132,13 @@ final class File
      */
     protected static function getConfigEncrypt(int $major, int $minor): array
     {
+        if ($major === 6 && $minor === 0) {
+            $config = self::getConfigEncrypt(5, 1);
+            $config['USE_PAE'] = true;
+            $config['MAC_SIZE'] = 64;
+            $config['SHORTEST_CIPHERTEXT_LENGTH'] = 124;
+            return $config;
+        }
         if ($major === 5) {
             return [
                 'SHORTEST_CIPHERTEXT_LENGTH' => 92,
@@ -1331,47 +1186,13 @@ final class File
      */
     protected static function getConfigSeal(int $major, int $minor): array
     {
-        if ($major === 5) {
-            switch ($minor) {
-                case 1:
-                case 0:
-                    return [
-                        'SHORTEST_CIPHERTEXT_LENGTH' => 100,
-                        'BUFFER' => 1048576,
-                        'HKDF_SALT_LEN' => 32,
-                        'HALITE_5_AAD_COMPAT' => ($minor < 1),
-                        'MAC_SIZE' => 32,
-                        'PUBLICKEY_BYTES' => SODIUM_CRYPTO_BOX_PUBLICKEYBYTES,
-                        'ENC_ALGO' => 'XChaCha20',
-                        'USE_PAE' => true,
-                        'HKDF_USE_INFO' => true,
-                        'HKDF_SBOX' => 'Halite|EncryptionKey',
-                        'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite'
-                    ];
-            }
-        } elseif ($major === 4) {
-                switch ($minor) {
-                    case 0:
-                        return [
-                            'SHORTEST_CIPHERTEXT_LENGTH' => 100,
-                            'BUFFER' => 1048576,
-                            'HKDF_SALT_LEN' => 32,
-                            'HALITE_5_AAD_COMPAT' => false,
-                            'MAC_SIZE' => 32,
-                            'PUBLICKEY_BYTES' => SODIUM_CRYPTO_BOX_PUBLICKEYBYTES,
-                            'ENC_ALGO' => 'XSalsa20',
-                            'USE_PAE' => false,
-                            'HKDF_USE_INFO' => false,
-                            'HKDF_SBOX' => 'Halite|EncryptionKey',
-                            'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite'
-                        ];
-                }
-            }
-        // @codeCoverageIgnoreStart
-        throw new InvalidMessage(
-            'Invalid version tag'
-        );
-        // @codeCoverageIgnoreEnd
+        if ($major !== 6 || $minor !== 0) {
+            throw new InvalidMessage('Invalid version tag');
+        }
+        $config = self::getConfigEncrypt(6, 0);
+        $config['PUBLICKEY_BYTES'] = Sodium::CRYPTO_KEM_XWING_CIPHERTEXTBYTES;
+        $config['SHORTEST_CIPHERTEXT_LENGTH'] += Sodium::CRYPTO_KEM_XWING_CIPHERTEXTBYTES;
+        return $config;
     }
 
     /**
@@ -1384,6 +1205,14 @@ final class File
      */
     protected static function getConfigChecksum(int $major, int $minor): array
     {
+        if ($major === 6 && $minor === 0) {
+            return [
+                'CHECKSUM_PUBKEY' => true,
+                'BUFFER' => 1048576,
+                'HASH_LEN' => 64,
+                'HALITE_5_AAD_COMPAT' => false
+            ];
+        }
         if ($major === 5) {
             return [
                 'CHECKSUM_PUBKEY' => true,

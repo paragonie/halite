@@ -29,6 +29,7 @@ use function
  *
  * @ref https://www.php.net/manual/en/functions.returning-values.php#functions.returning-values.type-declaration
  *
+ * @api
  * @package ParagonIE\Halite\Structure
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
@@ -37,8 +38,8 @@ use function
  */
 class MerkleTree
 {
-    const MERKLE_LEAF =   "\x01";
-    const MERKLE_BRANCH = "\x00";
+    const string MERKLE_LEAF =   "\x01";
+    const string MERKLE_BRANCH = "\x00";
 
     protected bool $rootCalculated = false;
     protected string $root = '';

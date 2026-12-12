@@ -4,7 +4,7 @@ declare(strict_types=1);
 use ParagonIE\ConstantTime\Hex;
 use ParagonIE\Halite\{
     Alerts as CryptoException,
-    EncryptionKeyPair,
+    EncapsulationKeyPair,
     KeyFactory,
     SignatureKeyPair
 };
@@ -13,6 +13,7 @@ use ParagonIE\Halite\Asymmetric\{
     SignatureSecretKey,
     SignaturePublicKey
 };
+use ParagonIE\Halite\Util;
 use ParagonIE\HiddenString\HiddenString;
 use PHPUnit\Framework\TestCase;
 
@@ -54,12 +55,12 @@ final class KeyPairTest extends TestCase
             )
         );
 
-        $this->assertSame(
-            $sign_public->getRawKeyMaterial(),
-            "\x9a\xce\x92\x8f\x6a\x27\x93\x8e\x87\xac\x9b\x97\xfb\xe2\x50\x6b" .
-            "\x67\xd5\x8b\x68\xeb\x37\xc2\x2d\x31\xdb\xcf\x7e\x8d\xa0\xcb\x17",
-            KeyFactory::INTERACTIVE
-        );
+        $seed = sodium_crypto_pwhash(32, Util::PAE('Halite|v6|ML-DSA-44|Seed', 'apple'),
+            hex2bin('000102030405060708090a0b0c0d0e0f'),
+            SODIUM_CRYPTO_PWHASH_OPSLIMIT_INTERACTIVE, SODIUM_CRYPTO_PWHASH_MEMLIMIT_INTERACTIVE,
+            SODIUM_CRYPTO_PWHASH_ALG_ARGON2ID13);
+        $expected = ParagonIE_Sodium_Compat::crypto_sign_mldsa44_seed_keypair($seed);
+        $this->assertSame(ParagonIE_Sodium_Compat::crypto_sign_mldsa44_publickey($expected), $sign_public->getRawKeyMaterial());
     }
 
     /**
@@ -100,11 +101,12 @@ final class KeyPairTest extends TestCase
             )
         );
         
-        $this->assertSame(
-            $sign_public->getRawKeyMaterial(),
-            "\x88\x9c\xc0\x7a\x90\xb8\x98\xf4\x6b\x47\xfe\xcc\x91\x42\x58\x45".
-            "\x41\xcf\x4b\x5c\x6a\x82\x2d\xdc\xc6\x8b\x87\xbc\x08\x2f\xfe\x95"
-        );
+        $seed = sodium_crypto_pwhash(32, Util::PAE('Halite|v6|ML-DSA-44|Seed', 'apple'),
+            hex2bin('000102030405060708090a0b0c0d0e0f'),
+            4, 33554432,
+            SODIUM_CRYPTO_PWHASH_ALG_ARGON2I13);
+        $expected = ParagonIE_Sodium_Compat::crypto_sign_mldsa44_seed_keypair($seed);
+        $this->assertSame(ParagonIE_Sodium_Compat::crypto_sign_mldsa44_publickey($expected), $sign_public->getRawKeyMaterial());
     }
 
     /**
@@ -112,18 +114,18 @@ final class KeyPairTest extends TestCase
      * @throws CryptoException\CannotPerformOperation
      * @throws CryptoException\InvalidKey
      */
-    public function testEncryptionKeyPair()
+    public function testEncapsulationKeyPair()
     {
         if (!\extension_loaded('sodium')) {
             $this->markTestSkipped('Libsodium not installed');
         }
-        $boxKeypair = KeyFactory::generateEncryptionKeyPair();
+        $boxKeypair = KeyFactory::generateEncapsulationKeyPair();
         $boxSecret = $boxKeypair->getSecretKey();
         $boxPublic = $boxKeypair->getPublicKey();
         $this->assertInstanceOf(\ParagonIE\Halite\Asymmetric\SecretKey::class, $boxSecret);
         $this->assertInstanceOf(\ParagonIE\Halite\Asymmetric\PublicKey::class, $boxPublic);
 
-        $second = new EncryptionKeyPair(
+        $second = new EncapsulationKeyPair(
             $boxPublic,
             $boxSecret
         );
@@ -138,7 +140,7 @@ final class KeyPairTest extends TestCase
             'Public keys differ'
         );
 
-        $third = new EncryptionKeyPair(
+        $third = new EncapsulationKeyPair(
             $boxSecret,
             $boxPublic
         );
@@ -152,7 +154,7 @@ final class KeyPairTest extends TestCase
             Hex::encode($third->getPublicKey()->getRawKeyMaterial()),
             'Public keys differ'
         );
-        $fourth = new EncryptionKeyPair(
+        $fourth = new EncapsulationKeyPair(
             $boxSecret
         );
         $this->assertSame(
@@ -167,7 +169,7 @@ final class KeyPairTest extends TestCase
         );
 
         try {
-            new EncryptionKeyPair(
+            new EncapsulationKeyPair(
                 $boxSecret,
                 $boxPublic,
                 $boxPublic
@@ -176,21 +178,21 @@ final class KeyPairTest extends TestCase
         } catch (\InvalidArgumentException $ex) {
         }
         try {
-            new EncryptionKeyPair(
+            new EncapsulationKeyPair(
                 $boxPublic
             );
             $this->fail('Two public keys was erroneously accepted');
         } catch (\ParagonIE\Halite\Alerts\InvalidKey $ex) {
         }
         try {
-            new EncryptionKeyPair(
+            new EncapsulationKeyPair(
                 KeyFactory::generateEncryptionKey()
             );
             $this->fail('Symmetric key was erroneously accepted');
         } catch (\ParagonIE\Halite\Alerts\InvalidKey $ex) {
         }
         try {
-            new EncryptionKeyPair(
+            new EncapsulationKeyPair(
                 $boxSecret,
                 KeyFactory::generateEncryptionKey()
             );
@@ -199,7 +201,7 @@ final class KeyPairTest extends TestCase
         }
 
         try {
-            new EncryptionKeyPair(
+            new EncapsulationKeyPair(
                 $boxSecret,
                 $boxSecret
             );
@@ -208,7 +210,7 @@ final class KeyPairTest extends TestCase
         }
 
         try {
-            new EncryptionKeyPair(
+            new EncapsulationKeyPair(
                 $boxPublic,
                 $boxPublic
             );
@@ -228,10 +230,10 @@ final class KeyPairTest extends TestCase
             $this->markTestSkipped('Libsodium not installed');
         }
         $filename = tempnam(__DIR__.'/tmp/', 'key');
-        $key = KeyFactory::generateEncryptionKeyPair();
+        $key = KeyFactory::generateEncapsulationKeyPair();
         KeyFactory::save($key, $filename);
         
-        $copy = KeyFactory::loadEncryptionKeyPair($filename);
+        $copy = KeyFactory::loadEncapsulationKeyPair($filename);
         
         $this->assertSame(
             $key->getPublicKey()->getRawKeyMaterial(),
@@ -244,26 +246,14 @@ final class KeyPairTest extends TestCase
      * @throws TypeError
      * @throws CryptoException\InvalidKey
      */
-    public function testMutation()
+    public function testIndependentKeyRoles(): void
     {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
-        }
-        $sign_kp = KeyFactory::generateSignatureKeyPair();
-        $box_kp = $sign_kp->getEncryptionKeyPair();
-        $sign_sk = $sign_kp->getSecretKey();
-        $sign_pk = $sign_kp->getPublicKey();
-
-        $enc_sk = $sign_sk->getEncryptionSecretKey();
-        $enc_pk = $sign_pk->getEncryptionPublicKey();
-        $this->assertSame(
-            Hex::encode($enc_pk->getRawKeyMaterial()),
-            Hex::encode($enc_sk->derivePublicKey()->getRawKeyMaterial())
-        );
-        $this->assertSame(
-            Hex::encode($enc_sk->getRawKeyMaterial()),
-            Hex::encode($box_kp->getSecretKey()->getRawKeyMaterial())
-        );
+        $sign = KeyFactory::generateSignatureKeyPair();
+        $this->assertTrue($sign->getSecretKey()->isSigningKey());
+        $enc = KeyFactory::generateEncapsulationKeyPair();
+        $other = KeyFactory::generateEncapsulationKeyPair();
+        $this->expectException(CryptoException\InvalidKey::class);
+        new EncapsulationKeyPair($enc->getSecretKey(), $other->getPublicKey());
     }
 
     /**
@@ -385,7 +375,7 @@ final class KeyPairTest extends TestCase
         if (!\extension_loaded('sodium')) {
             $this->markTestSkipped('Libsodium not installed');
         }
-        $enc_kp = KeyFactory::generateEncryptionKeyPair();
+        $enc_kp = KeyFactory::generateEncapsulationKeyPair();
         $enc_secret = $enc_kp->getSecretKey();
         $enc_public = $enc_kp->getPublicKey();
         

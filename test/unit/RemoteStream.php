@@ -6,6 +6,8 @@ declare(strict_types=1);
  */
 final class RemoteStream
 {
+    /** @var resource|null */
+    public $context;
     private $contents;
     private $position = 0;
 

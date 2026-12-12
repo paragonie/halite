@@ -1,538 +1,143 @@
 <?php
 declare(strict_types=1);
 
-use ParagonIE\Halite\Alerts as CryptoException;
-use ParagonIE\Halite\KeyFactory;
-use ParagonIE\Halite\Asymmetric\{
-    Config,
-    Crypto as Asymmetric,
-    EncryptionPublicKey,
-    EncryptionSecretKey,
-    SignatureSecretKey
-};
-use ParagonIE\Halite\Halite;
+use ParagonIE\Halite\Alerts\{InvalidMessage, InvalidSignature};
+use ParagonIE\Halite\Asymmetric\Crypto;
+use ParagonIE\Halite\{EncapsulationKeyPair, Halite, KeyFactory, SignatureKeyPair, Util};
 use ParagonIE\HiddenString\HiddenString;
 use PHPUnit\Framework\TestCase;
+use ParagonIE_Sodium_Compat as Sodium;
 
 final class AsymmetricTest extends TestCase
 {
-    /**
-     * @throws CryptoException\CannotPerformOperation
-     * @throws CryptoException\InvalidDigestLength
-     * @throws CryptoException\InvalidKey
-     * @throws CryptoException\InvalidMessage
-     * @throws CryptoException\InvalidSignature
-     * @throws CryptoException\InvalidType
-     * @throws TypeError
-     */
-    public function testEncrypt()
+    private static EncapsulationKeyPair $recipient;
+    private static SignatureKeyPair $sender;
+
+    public static function setUpBeforeClass(): void
     {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
-        }
-        $alice = KeyFactory::generateEncryptionKeyPair();
-        $bob = KeyFactory::generateEncryptionKeyPair();
-
-        $message = Asymmetric::encrypt(
-            new HiddenString('test message'),
-            $alice->getSecretKey(),
-            $bob->getPublicKey()
-        );
-        $this->assertSame(
-            strpos($message, Halite::VERSION_PREFIX),
-            0
-        );
-
-        $plain = Asymmetric::decrypt(
-            $message,
-            $bob->getSecretKey(),
-            $alice->getPublicKey()
-        );
-
-        $this->assertSame($plain->getString(), 'test message');
+        self::$recipient = KeyFactory::generateEncapsulationKeyPair();
+        self::$sender = KeyFactory::generateSignatureKeyPair();
     }
 
-    /**
-     * @throws CryptoException\CannotPerformOperation
-     * @throws CryptoException\InvalidDigestLength
-     * @throws CryptoException\InvalidKey
-     * @throws CryptoException\InvalidMessage
-     * @throws CryptoException\InvalidSignature
-     * @throws CryptoException\InvalidType
-     * @throws Exception
-     * @throws TypeError
-     */
-    public function testEncryptWithAd()
+    public function testSealAndEncodings(): void
     {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
+        foreach ([true, false, Halite::ENCODE_BASE64URLSAFE, Halite::ENCODE_BASE64, Halite::ENCODE_BASE32] as $encoding) {
+            foreach (['', "binary\0message"] as $message) {
+                $sealed = Crypto::sealWithAD(new HiddenString($message), self::$recipient->getPublicKey(), "aad\0", $encoding);
+                $this->assertSame($message, Crypto::unsealWithAD($sealed, self::$recipient->getSecretKey(), "aad\0", $encoding)->getString());
+            }
         }
-        $alice = KeyFactory::generateEncryptionKeyPair();
-        $bob = KeyFactory::generateEncryptionKeyPair();
-
-        $random = random_bytes(32);
-
-        $message = Asymmetric::encryptWithAd(
-            new HiddenString('test message'),
-            $alice->getSecretKey(),
-            $bob->getPublicKey(),
-            $random
-        );
-        $this->assertSame(
-            strpos($message, Halite::VERSION_PREFIX),
-            0
-        );
-
-        $plain = Asymmetric::decryptWithAd(
-            $message,
-            $bob->getSecretKey(),
-            $alice->getPublicKey(),
-            $random
-        );
-        $this->assertSame($plain->getString(), 'test message');
-
-        try {
-            Asymmetric::decrypt(
-                $message,
-                $bob->getSecretKey(),
-                $alice->getPublicKey()
-            );
-            $this->fail('AD did not change MAC');
-        } catch (CryptoException\InvalidMessage $ex) {
-            $this->assertSame(
-                'Invalid message authentication code',
-                $ex->getMessage()
-            );
-        }
-
-        try {
-            Asymmetric::decryptWithAd(
-                $message,
-                $bob->getSecretKey(),
-                $alice->getPublicKey(),
-                'wrong'
-            );
-            $this->fail('AD did not change MAC');
-        } catch (CryptoException\InvalidMessage $ex) {
-            $this->assertSame(
-                'Invalid message authentication code',
-                $ex->getMessage()
-            );
-        }
+        $a = Crypto::seal(new HiddenString('test'), self::$recipient->getPublicKey());
+        $b = Crypto::seal(new HiddenString('test'), self::$recipient->getPublicKey());
+        $this->assertNotSame($a, $b);
     }
 
-    /**
-     * @throws CryptoException\CannotPerformOperation
-     * @throws CryptoException\InvalidDigestLength
-     * @throws CryptoException\InvalidKey
-     * @throws CryptoException\InvalidMessage
-     * @throws CryptoException\InvalidSignature
-     * @throws CryptoException\InvalidType
-     * @throws TypeError
-     */
-    public function testEncryptEmpty()
+    public function testAuthenticatedEncryption(): void
     {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
+        foreach (['', "binary\0message"] as $message) {
+            $encrypted = Crypto::encryptWithAD(new HiddenString($message), self::$sender->getSecretKey(), self::$recipient->getPublicKey(), "aad\0");
+            $this->assertSame($message, Crypto::decryptWithAD($encrypted, self::$recipient->getSecretKey(), self::$sender->getPublicKey(), "aad\0")->getString());
         }
-        $alice = KeyFactory::generateEncryptionKeyPair();
-        $bob = KeyFactory::generateEncryptionKeyPair();
-
-        $message = Asymmetric::encrypt(
-            new HiddenString(''),
-            $alice->getSecretKey(),
-            $bob->getPublicKey()
-        );
-
-        $this->assertSame(
-            strpos($message, Halite::VERSION_PREFIX),
-            0
-        );
-
-        $plain = Asymmetric::decrypt(
-            $message,
-            $alice->getSecretKey(),
-            $bob->getPublicKey()
-        );
-
-        $this->assertSame('', $plain->getString());
+        $encrypted = Crypto::signAndEncrypt(new HiddenString('wrapper'), self::$sender->getSecretKey(), self::$recipient->getPublicKey());
+        $this->assertSame('wrapper', Crypto::verifyAndDecrypt($encrypted, self::$sender->getPublicKey(), self::$recipient->getSecretKey())->getString());
     }
 
-    public function testEncryptFail()
+    public function testWrongSender(): void
     {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
-        }
-        $alice = KeyFactory::generateEncryptionKeyPair();
-        $bob = KeyFactory::generateEncryptionKeyPair();
-        
-        $message = Asymmetric::encrypt(
-            new HiddenString('test message'),
-            $alice->getSecretKey(),
-            $bob->getPublicKey(),
-            true
-        );
-        $r = random_int(0, mb_strlen($message, '8bit') - 1);
-        $amt = random_int(0, 7);
-        $message[$r] = chr(ord($message[$r]) ^ 1 << $amt);
-        
-        try {
-            $plain = Asymmetric::decrypt(
-                $message,
-                $bob->getSecretKey(),
-                $alice->getPublicKey(),
-                true
-            );
-            $this->assertSame($plain, $message);
-            $this->fail(
-                'This should have thrown an InvalidMessage exception!'
-            );
-        } catch (CryptoException\InvalidMessage $e) {
-            $this->assertInstanceOf(CryptoException\InvalidMessage::class, $e);
-        }
+        $other = KeyFactory::generateSignatureKeyPair();
+        $encrypted = Crypto::encrypt(new HiddenString('message'), self::$sender->getSecretKey(), self::$recipient->getPublicKey());
+        $this->expectException(InvalidSignature::class);
+        Crypto::decrypt($encrypted, self::$recipient->getSecretKey(), $other->getPublicKey());
     }
 
-    /**
-     * @throws CryptoException\InvalidKey
-     * @throws CryptoException\InvalidMessage
-     * @throws CryptoException\InvalidType
-     * @throws TypeError
-     */
-    public function testSeal()
+    public function testSignatureBindsRecipientAndAad(): void
     {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
-        }
-        if (
-            SODIUM_LIBRARY_MAJOR_VERSION < 7 ||
-            (SODIUM_LIBRARY_MAJOR_VERSION == 7 && SODIUM_LIBRARY_MINOR_VERSION < 5)
-        ) {
-            $this->markTestSkipped("Your version of libsodium is too old");
-        }
-        $alice = KeyFactory::generateEncryptionKeyPair();
-        $enc_secret = $alice->getSecretKey();
-        $enc_public = $alice->getPublicKey();
-        
-        $this->assertSame(
-            sodium_crypto_box_publickey_from_secretkey($enc_secret->getRawKeyMaterial()),
-            $enc_public->getRawKeyMaterial()
-        );
-        
-        $message = new HiddenString('This is for your eyes only');
-        
-        $kp = sodium_crypto_box_keypair();
-        $test = sodium_crypto_box_seal($message->getString(), sodium_crypto_box_publickey($kp));
-        $decr = sodium_crypto_box_seal_open($test, $kp);
-        $this->assertTrue($decr !== false);
-        
-        $sealed = Asymmetric::seal(
-            $message,
-            new EncryptionPublicKey(
-                new HiddenString(sodium_crypto_box_publickey($kp))
-            )
-        );
-        $opened = Asymmetric::unseal(
-            $sealed,
-            new EncryptionSecretKey(
-                new HiddenString(sodium_crypto_box_secretkey($kp))
-            )
-        );
-        
-        $this->assertSame($opened->getString(), $message->getString());
-        
-        $sealed = Asymmetric::seal($message, $enc_public);
-        $opened = Asymmetric::unseal($sealed, $enc_secret);
-        
-        $this->assertSame($opened->getString(), $message->getString());
-        
-        $sealed_raw = Asymmetric::seal($message, $alice->getPublicKey());
-        $opened_raw = Asymmetric::unseal($sealed_raw, $alice->getSecretKey());
-        
-        $this->assertSame($opened_raw->getString(), $message->getString());
-    }
-
-    /**
-     * @throws CryptoException\InvalidKey
-     * @throws CryptoException\InvalidType
-     * @throws Exception
-     * @throws TypeError
-     */
-    public function testSealFail()
-    {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
-        }
-        if (
-            SODIUM_LIBRARY_MAJOR_VERSION < 7 ||
-            (SODIUM_LIBRARY_MAJOR_VERSION == 7 && SODIUM_LIBRARY_MINOR_VERSION < 5)
-        ) {
-            $this->markTestSkipped("Your version of libsodium is too old");
-        }
-        
-        $alice = KeyFactory::generateEncryptionKeyPair();
-        
-        $message = new HiddenString('This is for your eyes only');
-        $sealed = Asymmetric::seal($message, $alice->getPublicKey(), true);
-        
-        // Let's flip one bit, randomly:
-        $r = random_int(0, mb_strlen($sealed, '8bit') - 1);
-        $amt = 1 << random_int(0, 7);
-        $sealed[$r] = chr(ord($sealed[$r]) ^ $amt);
-        
-        // This should throw an exception
-        try {
-            $opened = Asymmetric::unseal($sealed, $alice->getSecretKey());
-            $this->assertSame($opened->getString(), $message);
-            $this->fail(
-                'This should have thrown an InvalidMessage exception!'
-            );
-        } catch (CryptoException\InvalidKey $e) {
-            $this->assertInstanceOf(CryptoException\InvalidKey::class, $e);
-        } catch (CryptoException\InvalidMessage $e) {
-            $this->assertInstanceOf(CryptoException\InvalidMessage::class, $e);
-        }
-    }
-
-    /**
-     * @throws CryptoException\InvalidKey
-     * @throws CryptoException\InvalidSignature
-     * @throws CryptoException\InvalidType
-     * @throws TypeError
-     */
-    public function testSign()
-    {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
-        }
-        $alice = KeyFactory::generateSignatureKeyPair();
-
-        $message = 'test message';
-        $signature = Asymmetric::sign($message, $alice->getSecretKey());
-
-        $this->assertTrue(strlen($signature) === 88);
-
-        $this->assertTrue(
-            Asymmetric::verify($message, $alice->getPublicKey(), $signature)
-        );
-    }
-
-    /**
-     * @throws CryptoException\CannotPerformOperation
-     * @throws CryptoException\InvalidDigestLength
-     * @throws CryptoException\InvalidKey
-     * @throws CryptoException\InvalidMessage
-     * @throws CryptoException\InvalidSignature
-     * @throws CryptoException\InvalidType
-     * @throws TypeError
-     */
-    public function testSignEncrypt()
-    {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
-        }
-        $alice = KeyFactory::generateSignatureKeyPair();
-        $bob = KeyFactory::generateEncryptionKeyPair();
-
-        // https://time.com/4261796/tim-cook-transcript/
-        $message = new HiddenString(
-            'When I think of civil liberties I think of the founding principles of the country. ' .
-            'The freedoms that are in the First Amendment. But also the fundamental right to privacy.'
-        );
-
-        $encrypted = Asymmetric::signAndEncrypt($message, $alice->getSecretKey(), $bob->getPublicKey());
-        $decrypted = Asymmetric::verifyAndDecrypt($encrypted, $alice->getPublicKey(), $bob->getSecretKey());
-
-        $this->assertSame(
-            $message->getString(),
-            $decrypted->getString()
-        );
-
-        // Now with a signature key pair:
-        $bob = KeyFactory::generateSignatureKeyPair();
-
-        $encrypted = Asymmetric::signAndEncrypt($message, $alice->getSecretKey(), $bob->getPublicKey());
-        $decrypted = Asymmetric::verifyAndDecrypt($encrypted, $alice->getPublicKey(), $bob->getSecretKey());
-        $this->assertSame(
-            $message->getString(),
-            $decrypted->getString()
-        );
-    }
-
-    /**
-     * @throws CryptoException\CannotPerformOperation
-     * @throws CryptoException\InvalidDigestLength
-     * @throws CryptoException\InvalidKey
-     * @throws CryptoException\InvalidMessage
-     * @throws CryptoException\InvalidSignature
-     * @throws CryptoException\InvalidType
-     * @throws Exception
-     * @throws TypeError
-     */
-    public function testSignEncryptFail()
-    {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
-        }
-        $alice = KeyFactory::generateSignatureKeyPair();
-        $bob = KeyFactory::generateEncryptionKeyPair();
-
-        // https://time.com/4261796/tim-cook-transcript/
-        $junk = new HiddenString(
-            // Instead of a signature, it's 64 random bytes
-            random_bytes(SODIUM_CRYPTO_SIGN_BYTES) .
-            'When I think of civil liberties I think of the founding principles of the country. ' .
-            'The freedoms that are in the First Amendment. But also the fundamental right to privacy.'
-        );
-        $sealed = Asymmetric::encrypt(
-            $junk,
-            $alice->getSecretKey()->getEncryptionSecretKey(),
-            $bob->getPublicKey()
-        );
-        try {
-            Asymmetric::verifyAndDecrypt(
-                $sealed,
-                $alice->getPublicKey(),
-                $bob->getSecretKey()
-            );
-            $this->fail('Invalid signature was accepted.');
-        } catch (CryptoException\InvalidSignature $ex) {
-            $this->assertInstanceOf(CryptoException\InvalidSignature::class, $ex);
-        }
-
-        // https://time.com/4261796/tim-cook-transcript/
-        $message = new HiddenString(
-            'When I think of civil liberties I think of the founding principles of the country. ' .
-            'The freedoms that are in the First Amendment. But also the fundamental right to privacy.'
-        );
-        try {
-            Asymmetric::signAndEncrypt(
-                $message,
-                $alice->getSecretKey(),
-                new \ParagonIE\Halite\Asymmetric\PublicKey(
-                    new HiddenString(
-                        \random_bytes(32)
-                    )
-                )
-            );
-            $this->fail('Invalid public key was accepted');
-        } catch (CryptoException\InvalidKey $ex) {
-        }
-
-        $encrypted = Asymmetric::signAndEncrypt($message, $alice->getSecretKey(), $bob->getPublicKey());
-        try {
-            Asymmetric::verifyAndDecrypt(
-                $encrypted,
-                $alice->getPublicKey(),
-                new \ParagonIE\Halite\Asymmetric\SecretKey(
-                    new HiddenString(
-                        \random_bytes(32)
-                    )
-                )
-            );
-            $this->fail('Invalid secret key was accepted');
-        } catch (CryptoException\InvalidKey $ex) {
-        }
-    }
-
-    /**
-     * @throws CryptoException\InvalidKey
-     * @throws CryptoException\InvalidSignature
-     * @throws CryptoException\InvalidType
-     * @throws Exception
-     * @throws TypeError
-     */
-    public function testSignFail()
-    {
-        if (!\extension_loaded('sodium')) {
-            $this->markTestSkipped('Libsodium not installed');
-        }
-        $alice = KeyFactory::generateSignatureKeyPair();
-        
-        $message = 'test message';
-        $signature = Asymmetric::sign($message, $alice->getSecretKey(), true);
-        
-        $this->assertFalse(
-            Asymmetric::verify(
-                'wrongmessage',
-                $alice->getPublicKey(),
-                $signature,
-                true
-            )
-        );
-        
-        $_signature = $signature;
-        // Let's flip one bit, randomly:
-        $r = random_int(0, mb_strlen($_signature, '8bit') - 1);
-        $_signature[$r] = chr(
-            ord($_signature[$r])
-                ^
-            1 << random_int(0, 7)
-        );
-
-        $this->assertFalse(
-            Asymmetric::verify(
-                $message,
-                $alice->getPublicKey(),
-                $_signature,
-                true
-            )
-        );
-
-        for ($i = 0; $i < SODIUM_CRYPTO_SIGN_BYTES; ++$i) {
+        $other = KeyFactory::generateEncapsulationKeyPair();
+        $ciphertext = Crypto::encryptWithAD(new HiddenString('message'), self::$sender->getSecretKey(), self::$recipient->getPublicKey(), 'first');
+        $signedPayload = Crypto::unsealWithAD($ciphertext, self::$recipient->getSecretKey(), 'first');
+        foreach ([[$other, 'first'], [self::$recipient, 'other']] as [$recipient, $aad]) {
+            $forwarded = Crypto::sealWithAD($signedPayload, $recipient->getPublicKey(), $aad);
             try {
-                Asymmetric::verify(
-                    $message,
-                    $alice->getPublicKey(),
-                    \ParagonIE\ConstantTime\Binary::safeSubstr($_signature, 0, $i),
-                    true
-                );
-                $this->fail('Exception was not triggered');
-            } catch (CryptoException\InvalidSignature $ex) {
+                Crypto::decryptWithAD($forwarded, $recipient->getSecretKey(), self::$sender->getPublicKey(), $aad);
+                $this->fail('Rebound signature accepted');
+            } catch (InvalidSignature $ex) {
+                $this->assertSame('Invalid sender signature', $ex->getMessage());
             }
         }
     }
 
-    /**
-     * @return void
-     * @throws CryptoException\InvalidMessage
-     */
-    public function testGetConfigInvalidMode(): void
+    public function testTamperedEnvelopes(): void
     {
-        $this->expectException(CryptoException\InvalidMessage::class);
-        $this->expectExceptionMessage('Invalid configuration mode: decrypt');
-        Config::getConfig(str_repeat('A', 4), 'decrypt');
+        $raw = Crypto::sealWithAD(new HiddenString('message'), self::$recipient->getPublicKey(), 'aad', true);
+        $this->assertSame(Halite::HALITE_VERSION, substr($raw, 0, 4));
+        $this->assertSame(1244 + 7, strlen($raw));
+        $cases = [substr($raw, 0, -1), substr($raw, 0, 50), $raw . 'x'];
+        foreach ([0, 2, 4, 1124, 1156, 1180, strlen($raw) - 1] as $offset) {
+            $changed = $raw;
+            $changed[$offset] = chr(ord($changed[$offset]) ^ 1);
+            $cases[] = $changed;
+        }
+        foreach ($cases as $changed) {
+            try {
+                Crypto::unsealWithAD($changed, self::$recipient->getSecretKey(), 'aad', true);
+                $this->fail('Tampering accepted');
+            } catch (InvalidMessage $ex) {
+                $this->assertNotSame('', $ex->getMessage());
+            }
+        }
+        $this->expectException(InvalidMessage::class);
+        Crypto::unsealWithAD($raw, self::$recipient->getSecretKey(), 'bad', true);
     }
 
-    /**
-     * @throws CryptoException\InvalidMessage
-     */
-    public function testGetConfigEncryptInvalidVersion(): void
+    public function testWrongRecipient(): void
     {
-        $this->expectException(CryptoException\InvalidMessage::class);
-        $this->expectExceptionMessage('Invalid version tag');
-        Config::getConfigEncrypt(1, 0);
+        $raw = Crypto::seal(new HiddenString('message'), self::$recipient->getPublicKey());
+        $other = KeyFactory::generateEncapsulationKeyPair();
+        $this->expectException(InvalidMessage::class);
+        Crypto::unseal($raw, $other->getSecretKey());
     }
 
-    /**
-     * @throws CryptoException\InvalidKey
-     */
-    public function testInvalidSignatureSecretKey(): void
+    public function testSignaturesAndUpstreamInterop(): void
     {
-        $this->expectException(CryptoException\InvalidKey::class);
-        new SignatureSecretKey(new HiddenString('invalid'));
+        $signature = Crypto::sign('message', self::$sender->getSecretKey(), true);
+        $this->assertSame(Sodium::CRYPTO_SIGN_MLDSA44_BYTES, strlen($signature));
+        $this->assertTrue(Crypto::verify('message', self::$sender->getPublicKey(), $signature, true));
+        $this->assertFalse(Crypto::verify('changed', self::$sender->getPublicKey(), $signature, true));
+        $this->assertTrue(Sodium::crypto_sign_mldsa44_verify_detached(
+            $signature, Util::PAE('Halite|v6|Signature', 'message'), self::$sender->getPublicKey()->getRawKeyMaterial(), true
+        ));
+        $upstream = Sodium::crypto_sign_mldsa44_detached(
+            Util::PAE('Halite|v6|Signature', 'message'), self::$sender->getSecretKey()->getExpandedSecretKey()->getString(), true
+        );
+        $this->assertTrue(Crypto::verify('message', self::$sender->getPublicKey(), $upstream, true));
+        $this->assertFalse(Sodium::crypto_sign_mldsa44_verify_detached($signature, 'message', self::$sender->getPublicKey()->getRawKeyMaterial(), true));
+        $signature[10] = chr(ord($signature[10]) ^ 1);
+        $this->assertFalse(Crypto::verify('message', self::$sender->getPublicKey(), $signature, true));
     }
 
-    /**
-     * @throws CryptoException\CannotPerformOperation
-     * @throws CryptoException\InvalidKey
-     * @throws SodiumException
-     */
-    public function testCachedPublicKey(): void
+    public function testInvalidSignatureLength(): void
     {
-        $keypair = KeyFactory::generateSignatureKeyPair();
-        $secretKey = $keypair->getSecretKey();
-        $secretKey->derivePublicKey();
-        $encryptionSecretKey = $secretKey->getEncryptionSecretKey();
-        $this->assertInstanceOf(\ParagonIE\Halite\Asymmetric\EncryptionSecretKey::class, $encryptionSecretKey);
+        $this->expectException(InvalidSignature::class);
+        Crypto::verify('message', self::$sender->getPublicKey(), 'short', true);
+    }
+
+    public function testInvalidEncoding(): void
+    {
+        $this->expectException(InvalidMessage::class);
+        Crypto::unseal('!!!', self::$recipient->getSecretKey());
+    }
+
+    public function testMissingSenderSignature(): void
+    {
+        $sealed = Crypto::seal(new HiddenString('short'), self::$recipient->getPublicKey());
+        $this->expectException(InvalidSignature::class);
+        Crypto::decrypt($sealed, self::$recipient->getSecretKey(), self::$sender->getPublicKey());
+    }
+
+    public function testConfig(): void
+    {
+        $this->assertSame('XWing', Crypto::getAsymmetricConfig(Halite::HALITE_VERSION, true)->KEM);
+        $this->expectException(InvalidMessage::class);
+        Crypto::getAsymmetricConfig("\x31\x42\x05\x01", true);
     }
 }

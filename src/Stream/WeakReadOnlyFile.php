@@ -11,5 +11,5 @@ namespace ParagonIE\Halite\Stream;
  */
 class WeakReadOnlyFile extends ReadOnlyFile
 {
-    const ALLOWED_MODES = ['rb', 'r+b', 'wb', 'w+b', 'cb', 'c+b'];
+    const array ALLOWED_MODES = ['rb', 'r+b', 'wb', 'w+b', 'cb', 'c+b'];
 }

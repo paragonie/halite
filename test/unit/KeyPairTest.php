@@ -13,6 +13,7 @@ use ParagonIE\Halite\Asymmetric\{
     SignatureSecretKey,
     SignaturePublicKey
 };
+use ParagonIE\Halite\Util;
 use ParagonIE\HiddenString\HiddenString;
 use PHPUnit\Framework\TestCase;
 
@@ -54,7 +55,8 @@ final class KeyPairTest extends TestCase
             )
         );
 
-        $seed = sodium_crypto_pwhash(32, 'apple', hex2bin('000102030405060708090a0b0c0d0e0f'),
+        $seed = sodium_crypto_pwhash(32, Util::PAE('Halite|v6|ML-DSA-44|Seed', 'apple'),
+            hex2bin('000102030405060708090a0b0c0d0e0f'),
             SODIUM_CRYPTO_PWHASH_OPSLIMIT_INTERACTIVE, SODIUM_CRYPTO_PWHASH_MEMLIMIT_INTERACTIVE,
             SODIUM_CRYPTO_PWHASH_ALG_ARGON2ID13);
         $expected = ParagonIE_Sodium_Compat::crypto_sign_mldsa44_seed_keypair($seed);
@@ -99,7 +101,8 @@ final class KeyPairTest extends TestCase
             )
         );
         
-        $seed = sodium_crypto_pwhash(32, 'apple', hex2bin('000102030405060708090a0b0c0d0e0f'),
+        $seed = sodium_crypto_pwhash(32, Util::PAE('Halite|v6|ML-DSA-44|Seed', 'apple'),
+            hex2bin('000102030405060708090a0b0c0d0e0f'),
             4, 33554432,
             SODIUM_CRYPTO_PWHASH_ALG_ARGON2I13);
         $expected = ParagonIE_Sodium_Compat::crypto_sign_mldsa44_seed_keypair($seed);

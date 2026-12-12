@@ -17,6 +17,42 @@ use PHPUnit\Framework\TestCase;
 final class FileTest extends TestCase
 {
 
+    public function testAsymmetricEncryptionReadsEachPayloadByteOnce(): void
+    {
+        $input = new class(__DIR__ . '/tmp/paragon_avatar.png') extends ReadOnlyFile {
+            public int $bytesRead = 0;
+
+            public function readBytes(int $num, bool $skipTests = false): string
+            {
+                $bytes = parent::readBytes($num, $skipTests);
+                $this->bytesRead += strlen($bytes);
+                return $bytes;
+            }
+        };
+        $input->reset(5);
+        $expected = substr(file_get_contents(__DIR__ . '/tmp/paragon_avatar.png'), 5);
+        $sender = KeyFactory::generateSignatureKeyPair();
+        $recipient = KeyFactory::generateEncapsulationKeyPair();
+        $sealed = tmpfile();
+        $output = tmpfile();
+        try {
+            File::asymmetricEncrypt($input, new MutableFile($sealed), $recipient->getPublicKey(), $sender->getSecretKey());
+            $this->assertSame(strlen($expected), $input->bytesRead);
+            rewind($sealed);
+            File::asymmetricDecrypt(
+                new WeakReadOnlyFile($sealed),
+                new MutableFile($output),
+                $recipient->getSecretKey(),
+                $sender->getPublicKey()
+            );
+            rewind($output);
+            $this->assertSame($expected, stream_get_contents($output));
+        } finally {
+            fclose($sealed);
+            fclose($output);
+        }
+    }
+
     public function setUp(): void
     {
         chmod(__DIR__.'/tmp/', 0777);

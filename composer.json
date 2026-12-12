@@ -43,6 +43,9 @@
         "paragonie/hidden-string": "^2",
         "paragonie/sodium_compat": "^2.6"
     },
+    "suggest": {
+        "ext-sodium": "Required for password hashing and password-based key derivation. Accelerates other cryptographic operations."
+    },
     "autoload": {
         "psr-4": {
             "ParagonIE\\Halite\\": "./src"

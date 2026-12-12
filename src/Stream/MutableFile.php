@@ -48,8 +48,8 @@ use function
  */
 class MutableFile implements StreamInterface
 {
-    const ALLOWED_MODES = ['r+b', 'w+b', 'cb', 'c+b', 'wb'];
-    const CHUNK = 8192; // PHP's fread() buffer is set to 8192 by default
+    const array ALLOWED_MODES = ['r+b', 'w+b', 'cb', 'c+b', 'wb'];
+    const int CHUNK = 8192; // PHP's fread() buffer is set to 8192 by default
 
     /**
      * @var bool

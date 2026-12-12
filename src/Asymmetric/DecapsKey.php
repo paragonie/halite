@@ -10,6 +10,7 @@ use ParagonIE_Sodium_Compat as Sodium;
 use SensitiveParameter;
 use SodiumException;
 
+/** @api */
 final class DecapsKey extends SecretKey
 {
     /**

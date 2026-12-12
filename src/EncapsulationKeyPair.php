@@ -18,6 +18,7 @@ final class EncapsulationKeyPair extends KeyPair
     protected Asymmetric\PublicKey $publicKey;
 
     /**
+     * @throws InvalidArgumentException
      * @throws InvalidKey
      * @throws SodiumException
      */

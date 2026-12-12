@@ -50,8 +50,8 @@ use function
  */
 class ReadOnlyFile implements StreamInterface
 {
-    const ALLOWED_MODES = ['rb'];
-    const CHUNK = 8192; // PHP's fread() buffer is set to 8192 by default
+    const array ALLOWED_MODES = ['rb'];
+    const int CHUNK = 8192; // PHP's fread() buffer is set to 8192 by default
 
     private bool $closeAfter = false;
 
@@ -62,7 +62,7 @@ class ReadOnlyFile implements StreamInterface
 
     private string $hash = '';
     private int $pos = 0;
-    private ?string $hashKey = null;
+    private string $hashKey;
     private array $stat = [];
 
     /**

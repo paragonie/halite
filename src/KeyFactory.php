@@ -293,7 +293,7 @@ final class KeyFactory
         // XWing encapsulation key pair
         $seed = sodium_crypto_pwhash(
             Sodium::CRYPTO_KEM_XWING_SEEDBYTES,
-            $password->getString(),
+            Util::PAE('Halite|v6|XWing|Seed', $password->getString()),
             $salt,
             $kdfLimits[0],
             $kdfLimits[1],
@@ -348,7 +348,7 @@ final class KeyFactory
         // Digital signature keypair
         $seed = sodium_crypto_pwhash(
             Sodium::CRYPTO_SIGN_MLDSA44_SEEDBYTES,
-            $password->getString(),
+            Util::PAE('Halite|v6|ML-DSA-44|Seed', $password->getString()),
             $salt,
             $kdfLimits[0],
             $kdfLimits[1],

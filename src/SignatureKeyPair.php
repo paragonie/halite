@@ -9,13 +9,19 @@ use ParagonIE\Halite\Asymmetric\{
     SignatureSecretKey,
     SignaturePublicKey
 };
+use SodiumException;
 
 /** @license MPL-2.0 */
 final class SignatureKeyPair extends KeyPair
 {
+    /** @var SignatureSecretKey */
+    protected Asymmetric\SecretKey $secretKey;
+    /** @var SignaturePublicKey */
+    protected Asymmetric\PublicKey $publicKey;
+
     /**
      * @throws InvalidKey
-     * @throws CannotPerformOperation
+     * @throws SodiumException
      */
     public function __construct(Key ...$keys)
     {

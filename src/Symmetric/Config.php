@@ -123,7 +123,7 @@ final class Config extends BaseConfig
     {
         return match ($major) {
             5, 6 => [
-                'USE_PAE' => $major >= 5,
+                'USE_PAE' => true,
                 'HKDF_SALT_LEN' => 32,
                 'MAC_ALGO' => 'BLAKE2b',
                 'MAC_SIZE' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX,

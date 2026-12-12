@@ -8,6 +8,7 @@ use ParagonIE\Halite\Asymmetric\Crypto as Asymmetric;
 use ParagonIE\Halite\Asymmetric\EncapsKey;
 use ParagonIE\Halite\Asymmetric\SignaturePublicKey;
 use ParagonIE\Halite\Asymmetric\SignatureSecretKey;
+use ParagonIE\Halite\Util;
 use ParagonIE\HiddenString\HiddenString;
 use PHPUnit\Framework\TestCase;
 
@@ -17,6 +18,45 @@ use PHPUnit\Framework\TestCase;
  */
 class KeyTest extends TestCase
 {
+    public function testDerivedEncapsulationKeyHasItsOwnDomain(): void
+    {
+        $password = new HiddenString('apple');
+        $salt = hex2bin('000102030405060708090a0b0c0d0e0f');
+        $key = KeyFactory::deriveEncapsulationKeyPair($password, $salt)->getSecretKey()->getRawKeyMaterial();
+        $this->assertNotSame(KeyFactory::deriveEncryptionKey($password, $salt)->getRawKeyMaterial(), $key);
+        $this->assertSame(sodium_crypto_pwhash(
+            32,
+            Util::PAE('Halite|v6|XWing|Seed', 'apple'),
+            $salt,
+            SODIUM_CRYPTO_PWHASH_OPSLIMIT_INTERACTIVE,
+            SODIUM_CRYPTO_PWHASH_MEMLIMIT_INTERACTIVE,
+            SODIUM_CRYPTO_PWHASH_ALG_ARGON2ID13
+        ), $key);
+    }
+
+    public function testRejectMismatchedSigningPublicKey(): void
+    {
+        $one = KeyFactory::generateSignatureKeyPair();
+        $two = KeyFactory::generateSignatureKeyPair();
+        $this->expectException(CryptoException\InvalidKey::class);
+        new SignatureSecretKey(
+            $one->getSecretKey()->getExpandedSecretKey(),
+            new HiddenString($two->getPublicKey()->getRawKeyMaterial())
+        );
+    }
+
+    public function testSigningKeyImportChecksExpandedSecret(): void
+    {
+        $export = KeyFactory::export(KeyFactory::generateSignatureKeyPair());
+        $body = substr(hex2bin($export->getString()), 0, -64);
+        // Change the last byte of t0 while preserving the public key and its hash.
+        $offset = 5 + ParagonIE_Sodium_Compat::CRYPTO_SIGN_MLDSA44_SECRETKEYBYTES - 1;
+        $body[$offset] = $body[$offset] ^ "\x01";
+        $encoded = bin2hex($body . sodium_crypto_generichash($body, '', 64));
+        $this->expectException(CryptoException\InvalidKey::class);
+        KeyFactory::importSignatureSecretKey(new HiddenString($encoded));
+    }
+
     /**
      * @throws InvalidType
      * @throws TypeError
@@ -131,7 +171,8 @@ class KeyTest extends TestCase
             Asymmetric::verify($message, $sign_public, $signed)
         );
 
-        $seed = sodium_crypto_pwhash(32, 'apple', hex2bin('000102030405060708090a0b0c0d0e0f'),
+        $seed = sodium_crypto_pwhash(32, Util::PAE('Halite|v6|ML-DSA-44|Seed', 'apple'),
+            hex2bin('000102030405060708090a0b0c0d0e0f'),
             SODIUM_CRYPTO_PWHASH_OPSLIMIT_INTERACTIVE, SODIUM_CRYPTO_PWHASH_MEMLIMIT_INTERACTIVE,
             SODIUM_CRYPTO_PWHASH_ALG_ARGON2ID13);
         $expected = ParagonIE_Sodium_Compat::crypto_sign_mldsa44_seed_keypair($seed);
@@ -172,7 +213,8 @@ class KeyTest extends TestCase
             Asymmetric::verify($message, $sign_public, $signed)
         );
 
-        $seed = sodium_crypto_pwhash(32, 'apple', hex2bin('000102030405060708090a0b0c0d0e0f'),
+        $seed = sodium_crypto_pwhash(32, Util::PAE('Halite|v6|ML-DSA-44|Seed', 'apple'),
+            hex2bin('000102030405060708090a0b0c0d0e0f'),
             4, 33554432,
             SODIUM_CRYPTO_PWHASH_ALG_ARGON2I13);
         $expected = ParagonIE_Sodium_Compat::crypto_sign_mldsa44_seed_keypair($seed);
@@ -262,11 +304,8 @@ class KeyTest extends TestCase
             bin2hex($import->getRawKeyMaterial())
         );
 
-        try {
-            KeyFactory::export(new stdClass());
-            $this->fail('Expected a TypeError to be raised');
-        } catch (TypeError $ex) {
-        }
+        $this->expectException(TypeError::class);
+        KeyFactory::export(new stdClass());
     }
 
     /**

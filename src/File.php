@@ -153,24 +153,16 @@ final class File
         $temporary = self::temporaryFile();
         try {
             $readOnly = $input instanceof ReadOnlyFile ? $input : new ReadOnlyFile($input);
-            $start = $readOnly->getPos();
-            $initialHash = $readOnly->getHash();
-            $digest = self::checksumData($readOnly, $senderSK->derivePublicKey(), true);
+            $staging = new MutableFile($temporary);
+            // Reserve the signature prefix and hash each chunk as it is copied.
+            $staging->writeBytes(str_repeat("\0", Sodium::CRYPTO_SIGN_MLDSA44_BYTES));
+            $digest = self::checksumData($readOnly, $senderSK->derivePublicKey(), true, $staging);
             $signature = Sodium::crypto_sign_mldsa44_detached(
                 Util::PAE('Halite|v6|AuthenticatedFile', $recipientPK->getRawKeyMaterial(), $aad ?? '', $digest),
                 $senderSK->getExpandedSecretKey()->getString()
             );
-            $readOnly->reset($start);
-            $staging = new MutableFile($temporary);
+            $staging->reset();
             $staging->writeBytes($signature);
-            while ($readOnly->getPos() < $readOnly->getSize()) {
-                min(1048576, $readOnly->remainingBytes())
-                    |> $readOnly->readBytes(...)
-                    |> $staging->writeBytes(...);
-            }
-            if (!hash_equals($initialHash, $readOnly->getHash())) {
-                throw new FileModified('Input changed while signing');
-            }
             $staging->close();
             return self::seal($temporary, $output, $recipientPK, $aad);
         } finally {
@@ -586,7 +578,8 @@ final class File
     protected static function checksumData(
         StreamInterface $fileStream,
         ?Key $key = null,
-        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE
+        string|bool $encoding = Halite::ENCODE_BASE64URLSAFE,
+        ?MutableFile $copyTo = null
     ): string {
         $config = self::getConfig(
             Halite::HALITE_VERSION_FILE,
@@ -633,6 +626,7 @@ final class File
             }
             $read = $fileStream->readBytes($amount_to_read);
             sodium_crypto_generichash_update($state, $read);
+            $copyTo?->writeBytes($read);
         }
 
         // 3. Do we want a raw checksum?

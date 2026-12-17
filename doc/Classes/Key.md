@@ -44,12 +44,12 @@ Example:
 ```php
 // For Symmetric::encrypt()
 $enc_secret = new EncryptionKey(
-     new HiddenString(str_repeat('A', 32))
+     new HiddenString(random_bytes(32))
 );
 
 // For Symmetric::authenticate()
 $auth_secret = new AuthenticationKey(
-     new HiddenString(str_repeat('A', 32))
+     new HiddenString(random_bytes(32))
 );
 ```
 

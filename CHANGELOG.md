@@ -9,6 +9,15 @@
   5.2.0 and remain readable. This also applies to encrypted password hashes and cookies. Sealed files and asymmetric
   messages require v6. Existing symmetric key exports can still be imported.
 * Restore the position of caller-supplied streams when file checksums, signing or verification throw an exception.
+* **Breaking change** in `TrimmedMerkleTree`. The tree now carries every unpaired node to the next level. Recompute
+  stored roots for non-power-of-two leaf counts from the original ordered records. Roots for power-of-two counts and 
+  the ordinary `MerkleTree` are unchanged.
+* `ReadOnlyFile::getHash()` now computes BLAKE2b-256 over the current contents. Recompute stored values that used the
+  previous 32-byte prefix of BLAKE2b-512. File checksums and signatures are unaffected.
+* Decrypting to a path replaces the destination only after successful authentication and writing. The destination
+  directory must be writable. Use a regular file path or an open stream.
+* Invalid cookies return `null`. Storing a value that cannot be encoded as JSON returns `false`. Malformed password
+  encodings raise `InvalidMessage`.
 
 ## Version 5.2.0 (2026-11-26)
 

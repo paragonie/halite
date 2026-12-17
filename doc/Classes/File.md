@@ -3,8 +3,19 @@
 All methods on `ParagonIE\Halite\File` are static.
 
 Pass a path or a [ReadOnlyFile](Stream/ReadOnlyFile.md) for input and a path or a [MutableFile](Stream/MutableFile.md)
-for output. Wrap open handles in the appropriate class before passing them to these methods. Use a separate output path
-because opening it for writing can truncate an existing file.
+for output. Wrap open handles in the appropriate class before passing them to these methods.
+
+Use separate input and output paths. Encryption and sealing open the destination immediately.
+
+For `decrypt()`, `unseal()` and `asymmetricDecrypt()`, a path destination must be a regular file or a new filename in a
+writable directory. Symbolic links are rejected. Halite writes plaintext to a temporary file in that directory and 
+renames it into place after verification and writing succeed.
+
+Allow space for the complete plaintext alongside the existing file. The replacement has its own permissions and file
+identity.
+
+A caller-supplied `MutableFile` writes directly to its stream. Constructing it from a path can already truncate that 
+file. For an open resource, the caller controls its position and lifetime.
 
 For encryption and decryption, supply the same additional authenticated data (`$aad`) on both calls. Halite v6 treats 
 `null` and an empty string alike. When reading a file encrypted with Halite 5.2, preserve the original distinction

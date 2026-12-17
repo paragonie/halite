@@ -32,7 +32,8 @@ Arguments:
 
 > `public` getHash() : `string`
 
-Returns the BLAKE2b hash of the file contents.
+Reads the current contents from the beginning and returns the 32-byte binary BLAKE2b-256
+digest. The stream position is restored. Recompute saved digests when upgrading to v6.
 
 ### `readBytes()`
 
@@ -52,17 +53,18 @@ stream.
 
 > `public` reset(`int $i = 0`)
 
-Set the current position in the stream to the desired value.
+A failed seek leaves the cached cursor unchanged. After a successful seek past EOF,
+`remainingBytes()` returns zero.
 
 ### `toctouTest()`
 
 > `public` toctouTest()
 
 Verifies that the file location (`ftell($this->fp)`) has not diverged from our
-current location (`$this->loc`), and that the file size has not changed.
+current location (`$this->pos`), and that the file size has not changed.
 
 ### `writeBytes()`
 
 > `public `writeBytes(`string $buf`, `int $num = null`)
 
-Just returns `false`.
+Throws `FileAccessDenied`.

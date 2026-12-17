@@ -38,7 +38,8 @@ reads.
 
 > `public` reset(`int $i = 0`)
 
-Set the current position in the stream to the desired value.
+A failed seek leaves the cached cursor unchanged. After a successful seek past EOF,
+`remainingBytes()` returns zero.
 
 ### `writeBytes()`
 

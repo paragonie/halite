@@ -8,7 +8,9 @@ try {
     // First, manage the keys
     if (!file_exists('01-secret-key.txt')) {
         $secretKey = KeyFactory::generateEncryptionKey();
-        KeyFactory::save($secretKey, '01-secret-key.txt');
+        if (!KeyFactory::save($secretKey, '01-secret-key.txt')) {
+            throw new RuntimeException('Could not save the key for password hashes');
+        }
     } else {
         $secretKey = KeyFactory::loadEncryptionKey('01-secret-key.txt');
     }

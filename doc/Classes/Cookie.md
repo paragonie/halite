@@ -22,10 +22,11 @@ Arguments:
 
 > `public` fetch(`string $name`)
 
-Fetch the data stored in an encrypted cookie.
+Fetch the decoded value. A missing, malformed or unauthenticated cookie returns `null`.
 
 ### `store()`
 
-> `public` store(`string $name`, `mixed $value`, `int $expire = 0`, `string $path = '/'`, `string $domain = null`, `boolean $secure = true`, `boolean $httponly = true`)
+> `public` store(`string $name`, `mixed $value`, `int $expire = 0`, `string $path = '/'`, `string $domain = ''`, `boolean $secure = true`, `boolean $httpOnly = true`, `string $sameSite = ''`): `bool`
 
-Encrypt then store a cookie.
+Encode the value as JSON, encrypt it and set the cookie. If JSON encoding fails,
+the method returns `false` without sending a cookie header. Check the return value before continuing.

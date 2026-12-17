@@ -62,7 +62,9 @@ This generates a strong random key. If you'd like to reuse it, you can simply
 store it in a file.
 
 ```php
-KeyFactory::save($enc_key, '/path/to/encryption.key');
+if (!KeyFactory::save($enc_key, '/path/to/encryption.key')) {
+    throw new RuntimeException('Could not save the encryption key');
+}
 ```
 
 Later, you can load it like so:
@@ -172,7 +174,8 @@ try {
 
 Alice signs with her ML-DSA-44 secret key and encrypts to Bob's XWing public key.
 They exchange the corresponding public keys through an authenticated channel.
-Signing and encapsulation keys are independent.
+Signing and encapsulation keys are independent. Export only the public keys for
+exchange. Passing a whole key pair to `KeyFactory::export()` exports its secret key.
 
 ```php
 use ParagonIE\Halite\KeyFactory;
@@ -181,19 +184,25 @@ use ParagonIE\HiddenString\HiddenString;
 
 $alice = KeyFactory::generateSignatureKeyPair();
 $bob = KeyFactory::generateEncapsulationKeyPair();
+
+// Exchange these two exports over the authenticated channel
+$aliceExport = KeyFactory::export($alice->getPublicKey());
+$bobExport = KeyFactory::export($bob->getPublicKey());
+$alicePublic = KeyFactory::importSignaturePublicKey($aliceExport);
+$bobPublic = KeyFactory::importEncapsKey($bobExport);
 $aad = 'conversation identifier';
 
 $ciphertext = Crypto::encryptWithAD(
     new HiddenString('Hello Bob'),
     $alice->getSecretKey(),
-    $bob->getPublicKey(),
+    $bobPublic,
     $aad
 );
 
 $plaintext = Crypto::decryptWithAD(
     $ciphertext,
     $bob->getSecretKey(),
-    $alice->getPublicKey(),
+    $alicePublic,
     $aad
 );
 ```
@@ -284,7 +293,7 @@ if ($valid) {
 }
 ```
 
-By default, `$mac` will be hex-encoded. If you need a raw binary string, pass
+By default, `$mac` uses URL-safe Base64. If you need a raw binary string, pass
 `true` as the third (optional) argument to `Crypto::authenticate()`. You will 
 also need to pass `true` as the fourth (optional) argument in `Crypto::verify()`.
 
@@ -320,4 +329,4 @@ $valid = \ParagonIE\Halite\Asymmetric\Crypto::verify(
 );
 ```
 
-The typical rules for hex-encoding apply here as well.
+Signatures use URL-safe Base64 by default. Pass `true` for raw bytes or `false` for hexadecimal.

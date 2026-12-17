@@ -9,13 +9,13 @@ keys.
 
 ### `generateAuthenticationKey()`
 
-> `public static` generateAuthenticationKey(`&$secret_key = null`): [`AuthenticationKey`](Symmetric/AuthenticationKey.md)
+> `public static` generateAuthenticationKey(): [`AuthenticationKey`](Symmetric/AuthenticationKey.md)
 
 Generate an authentication key (symmetric-key cryptography).
     
 ### `generateEncryptionKey()`
 
-> `public static` generateEncryptionKey(`&$secret_key = null`): [`EncryptionKey`](Symmetric/EncryptionKey.md)
+> `public static` generateEncryptionKey(): [`EncryptionKey`](Symmetric/EncryptionKey.md)
 
 Generate an encryption key (symmetric-key cryptography).
 
@@ -27,7 +27,7 @@ Generate a key pair for public key encryption.
 
 ### `generateSignatureKeyPair()`
 
-> `public static` generateSignatureKeyPair(`&$secret_key = null`): [`SignatureKeyPair`](SignatureKeyPair.md)
+> `public static` generateSignatureKeyPair(): [`SignatureKeyPair`](SignatureKeyPair.md)
 
 Generate a key pair for public key digital signatures.
 
@@ -85,8 +85,21 @@ Load an `EncapsulationKeyPair` from a file.
 
 Load an `SignatureKeyPair` from a file.
 
+### Exporting and importing keys
+
+`KeyFactory::export($key)` returns a `HiddenString` containing checksummed hexadecimal data.
+
+The checksum does not encrypt the key or authenticate its origin. Keep secret exports in private storage. Passing a key
+pair exports the secret key. To share a public key, export `$pair->getPublicKey()` and authenticate the exchange. Use
+`importEncapsKey()` or `importSignaturePublicKey()` for public exports, and `loadEncapsKey()` or 
+`loadSignaturePublicKey()` for files.
+
+Legacy symmetric exports lack a role tag. Choose `importEncryptionKey()` or `importAuthenticationKey()` according to the
+key's original use, then re-export the result to record that role in v6. The low-level `getKeyDataFromString()` accepts 
+decoded binary exports and returns raw bytes.
+
 ### `save()`
 
-> `public static` save(`Key|KeyPair $key`, `string $filename = ''`)
+> `public static` save(`Key|KeyPair $key`, `string $filename = ''`): `bool`
 
-Save a key to a file.
+Supply a nonempty filename. Check for `true` before using a newly generated key.

@@ -74,8 +74,7 @@ an optional second parameter, or `null`.
 $keyed = \ParagonIE\Halite\File::checksum('/source/file/path', $auth_key);
 ```
 
-Finally, you can pass `true` as the optional third argument if you would like a
-raw binary string rather than a hexadecimal string.
+Checksums use URL-safe Base64 by default. Pass `true` as the third argument for raw bytes.
 
 ```php
 $keyed_checksum = \ParagonIE\Halite\File::checksum('/source/file/path', null, true);
@@ -170,8 +169,7 @@ $valid = \ParagonIE\Halite\File::verify(
 );
 ```
 
-Like `checksumFile()`, you can pass an optional `true` to get a raw binary
-signature instead of a hexadecimal-encoded string.
+Signatures use URL-safe Base64 by default. Pass `true` for raw bytes.
 
 ## Secure Password Storage
 

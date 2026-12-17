@@ -8,8 +8,8 @@
 [![Downloads](https://img.shields.io/packagist/dt/paragonie/halite.svg)](https://packagist.org/packages/paragonie/halite)
 [![Coverage Status](https://raw.githubusercontent.com/paragonie/halite/refs/heads/image-data/coverage.svg)](https://github.com/paragonie/halite/actions/workflows/coverage.yml)
 
-**Halite** is a high-level cryptography interface that relies on [libsodium](https://pecl.php.net/package/libsodium)
-for all of its underlying cryptography operations.
+**Halite** is a high-level PHP cryptography interface built on [libsodium](https://pecl.php.net/package/libsodium)
+and [sodium_compat](https://github.com/paragonie/sodium_compat).
 
 Halite was created by [Paragon Initiative Enterprises](https://paragonie.com) as
 a result of our continued efforts to improve the ecosystem and make [cryptography in PHP](https://paragonie.com/blog/2015/09/state-cryptography-in-php)
@@ -37,7 +37,7 @@ versions of Halite are briefly highlighted below.
 
 |                                                              | PHP   | libsodium | PECL libsodium | Support                   |
 |--------------------------------------------------------------|-------|-----------|----------------|---------------------------|
-| Halite 6.x                                                   | 8.5.0 | 1.0.22     | N/A (standard) | :heavy_check_mark: Active |
+| Halite 6.x                                                   | 8.5.0 | Optional* | N/A (standard) | :heavy_check_mark: Active |
 | Halite 5.1 and newer                                         | 8.1.0 | 1.0.18    | N/A (standard) | :heavy_check_mark: Active |
 | Halite 5.0.x                                                 | 8.0.0 | 1.0.18    | N/A (standard) | :heavy_check_mark: Active |
 | [Halite 4.1+](https://github.com/paragonie/halite/tree/v4.x) | 7.2.0 | 1.0.15    | N/A (standard) | :x: Not Supported         |
@@ -51,14 +51,9 @@ Note: Halite 5.0.x works on PHP 8.0, but performance is worse than on PHP 8.1.
 If you need a version of Halite before 5.1, see the documentation relevant to that
 particular branch.
 
-**To install Halite, you first need to [install libsodium](https://paragonie.com/book/pecl-libsodium/read/00-intro.md#installing-libsodium).**
-You may or may not need the PHP extension. For most people, this means running...
-
-    sudo apt-get install php7.2-sodium
-
-...or an equivalent command for your operating system and PHP version.
-
-If you're stuck, [this step-by-step guide contributed by @aolko](doc/Install-Guides/Ubuntu.md) may be helpful.
+\* Halite 6 requires 64-bit PHP 8.5 or later with OpenSSL and JSON. Enable the native
+sodium extension for password hashing, verification and password-based key
+derivation. Other operations can use the Composer dependency `sodium_compat`.
 
 Once you have the prerequisites installed, install Halite through [Composer](https://getcomposer.org/doc/00-intro.md):
 
@@ -110,7 +105,9 @@ First, generate and persist a key exactly once:
 use ParagonIE\Halite\KeyFactory;
 
 $encKey = KeyFactory::generateEncryptionKey();
-KeyFactory::save($encKey, '/path/outside/webroot/encryption.key');
+if (!KeyFactory::save($encKey, '/path/outside/webroot/encryption.key')) {
+    throw new RuntimeException('Could not save the encryption key');
+}
 ```
 
 And then you can encrypt/decrypt messages like so:
@@ -149,14 +146,15 @@ most use cases.
 
 ### Example: Generating a key from a password
 
+This example requires the native sodium extension. Store the salt with the encrypted data.
+
 ```php
 <?php
 use ParagonIE\Halite\KeyFactory;
 use ParagonIE\HiddenString\HiddenString;
 
 $passwd = new HiddenString('correct horse battery staple');
-// Use random_bytes(16); to generate the salt:
-$salt = "\xdd\x7b\x1e\x38\x75\x9f\x72\x86\x0a\xe9\xc8\x58\xf6\x16\x0d\x3b";
+$salt = random_bytes(SODIUM_CRYPTO_PWHASH_SALTBYTES);
 
 $encryptionKey = KeyFactory::deriveEncryptionKey($passwd, $salt);
 ```

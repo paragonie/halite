@@ -361,45 +361,20 @@ final class Util
         string $salt,
         Config $config
     ): array {
-        $binary = $master->getRawKeyMaterial();
+        if (!$config->HKDF_USE_INFO) {
+            throw new CannotPerformOperation('Legacy key splitting is not supported');
+        }
 
-        /*
-         * From Halite version 5, we use the HKDF info parameter instead of the salt.
-         * This does two things:
-         *
-         * 1. It allows us to use the HKDF security definition (which is stronger than a PRF)
-         * 2. It allows us to reuse the intermediary step and make key derivation faster.
-         */
-        if ($config->HKDF_USE_INFO) {
-            $prk = self::raw_keyed_hash(
-                $binary,
-                self::defaultExtractSalt()
-            );
-            $return = [
+        // All supported formats use the per-message salt in the expansion input.
+        $prk = self::raw_keyed_hash($master->getRawKeyMaterial(), self::defaultExtractSalt());
+        try {
+            return [
                 self::raw_keyed_hash(((string) $config->HKDF_SBOX) . $salt . "\x01", $prk),
                 self::raw_keyed_hash(((string) $config->HKDF_AUTH) . $salt . "\x01", $prk)
             ];
+        } finally {
             self::memzero($prk);
-            return $return;
         }
-
-        /*
-         * Halite 4 and blow used this strategy:
-         */
-        return [
-            Util::hkdfBlake2b(
-                $binary,
-                SODIUM_CRYPTO_SECRETBOX_KEYBYTES,
-                (string) $config->HKDF_SBOX,
-                $salt
-            ),
-            Util::hkdfBlake2b(
-                $binary,
-                SODIUM_CRYPTO_AUTH_KEYBYTES,
-                (string) $config->HKDF_AUTH,
-                $salt
-            )
-        ];
     }
 
     /**

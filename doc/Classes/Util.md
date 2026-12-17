@@ -55,11 +55,9 @@ without corrupting other copies of the same string.
 
 Splits a single key into two distinct keys (one for encryption, one for authentication).
 
-Since Halite v5, the HKDF salt parameter is not used. Instead, this randomness is appended
-to the HKDF info parameter, in order to meet the [standard security definition for HKDF](https://eprint.iacr.org/2010/264).
-
-Additionally, this allows us to reuse the PRK (the value affected by the HKDF salt) value
-for both derived keys, which results in a nice performance gain.
+Use the configuration for a supported message or file version. Both subkeys share
+an extraction step, and each expansion includes the per-message salt and a distinct label.
+Passing a legacy configuration with `HKDF_USE_INFO` set to `false` raises `CannotPerformOperation`.
 
 ### `xorStrings()`
 

@@ -160,7 +160,6 @@ class MerkleTree
      * @throws CannotPerformOperation
      * @throws TypeError
      * @throws SodiumException
-     * @codeCoverageIgnore
      */
     public function triggerRootCalculation(): self
     {

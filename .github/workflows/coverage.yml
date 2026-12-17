@@ -46,7 +46,18 @@ jobs:
         run: cp phpunit.xml.dist phpunit.xml
 
       - name: PHPUnit tests with coverage
-        run: vendor/bin/phpunit --coverage-clover clover.xml --coverage-html build/coverage-report
+        run: |
+          php -d auto_prepend_file=test/coverage-filter.php vendor/bin/phpunit \
+            --path-coverage --coverage-clover clover.xml \
+            --coverage-html build/coverage-report --coverage-text=coverage.txt \
+            --only-summary-for-coverage-text --colors=never
+          cat coverage.txt
+          {
+            echo '### Coverage on PHP ${{ matrix.php-versions }}'
+            echo '```'
+            cat coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: phpunit-coverage-badge
         uses: timkrase/phpunit-coverage-badge@b2cec23f5564ebf1030a6aa5b1e0fcadc5674d79 # v1.2.1

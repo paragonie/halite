@@ -198,7 +198,6 @@ class MutableFile implements StreamInterface
      */
     public function readBytes(int $num, bool $skipTests = false): string
     {
-        // @codeCoverageIgnoreStart
         if ($num < 0) {
             throw new CannotPerformOperation('num < 0');
         } elseif ($num === 0) {
@@ -207,23 +206,18 @@ class MutableFile implements StreamInterface
         if (($this->pos + $num) > $this->stat['size']) {
             throw new CannotPerformOperation('Out-of-bounds read');
         }
-        // @codeCoverageIgnoreEnd
         $buf = '';
         $remaining = $num;
         do {
             if ($remaining <= 0) {
-                // @codeCoverageIgnoreStart
                 break;
-                // @codeCoverageIgnoreEnd
             }
             $bufSize = min($remaining, self::CHUNK);
             $read = fread($this->fp, $bufSize);
             if ($read === false || $read === '') {
-                // @codeCoverageIgnoreStart
                 throw new FileAccessDenied(
                     'Could not read from the file'
                 );
-                // @codeCoverageIgnoreEnd
             }
             $buf .= $read;
             $readSize = Binary::safeStrlen($read);
@@ -251,7 +245,6 @@ class MutableFile implements StreamInterface
      * @return bool
      *
      * @throws CannotPerformOperation
-     * @codeCoverageIgnore
      */
     public function reset(int $position = 0): bool
     {
@@ -282,25 +275,19 @@ class MutableFile implements StreamInterface
         if (!is_int($num) || $num > $bufSize) {
             $num = $bufSize;
         }
-        // @codeCoverageIgnoreStart
         if ($num < 0) {
             throw new CannotPerformOperation('num < 0');
         }
-        // @codeCoverageIgnoreEnd
         $remaining = $num;
         do {
-            // @codeCoverageIgnoreStart
             if ($remaining <= 0) {
                 break;
             }
-            // @codeCoverageIgnoreEnd
             $written = fwrite($this->fp, $buf, $remaining);
             if ($written === false || $written === 0) {
-                // @codeCoverageIgnoreStart
                 throw new FileAccessDenied(
                     'Could not write to the file'
                 );
-                // @codeCoverageIgnoreEnd
             }
             $buf = Binary::safeSubstr($buf, $written, null);
             $this->pos += $written;

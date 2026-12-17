@@ -8,6 +8,7 @@ use ParagonIE\Halite\Stream\{
     ReadOnlyFile,
     WeakReadOnlyFile
 };
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class StreamTest extends TestCase
@@ -309,5 +310,140 @@ final class StreamTest extends TestCase
         $this->expectException(CryptoException\FileAccessDenied::class);
         $rStream = new ReadOnlyFile(fopen('php://temp', 'rb'));
         $rStream->writeBytes('test');
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testMissingInput(): void
+    {
+        $this->expectException(CryptoException\FileAccessDenied::class);
+        new ReadOnlyFile(__DIR__ . '/missing/input');
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testMissingOutputDirectory(): void
+    {
+        $this->expectException(CryptoException\FileAccessDenied::class);
+        new MutableFile(__DIR__ . '/missing/output');
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testStreamMetadata(): void
+    {
+        $fp = tmpfile();
+        try {
+            $writer = new MutableFile($fp);
+            $metadata = stream_get_meta_data($fp);
+            self::assertSame($metadata['uri'], $writer->getStreamMetadata()['uri']);
+            $reader = new ReadOnlyFile($metadata['uri']);
+            self::assertFalse($reader->getStreamMetadata()['eof']);
+            $reader->close();
+        } finally {
+            fclose($fp);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testEmptyReadsAndWritesDoNotAdvancePosition(): void
+    {
+        $fp = tmpfile();
+        try {
+            $writer = new MutableFile($fp);
+            $this->assertSame(0, $writer->writeBytes('unused', 0));
+            $this->assertSame('', $writer->readBytes(0));
+            $this->assertSame('', (new WeakReadOnlyFile($fp))->readBytes(0));
+            $this->assertSame(0, ftell($fp));
+            $this->assertSame(0, $writer->getSize());
+        } finally {
+            fclose($fp);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testMutableFileRejectsNegativeWriteLength(): void
+    {
+        $stream = new MutableFile(fopen('php://temp', 'w+b'));
+        $this->expectException(CryptoException\CannotPerformOperation::class);
+        $stream->writeBytes('example', -1);
+    }
+
+    /**
+     * @throws Exception
+     */
+    #[TestWith([-1])]
+    #[TestWith([1])]
+    public function testMutableFileRejectsOutOfBoundsReads(int $length): void
+    {
+        $stream = new MutableFile(fopen('php://temp', 'w+b'));
+        $this->expectException(CryptoException\CannotPerformOperation::class);
+        $stream->readBytes($length);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testExternalSeekDetected(): void
+    {
+        $fp = tmpfile();
+        try {
+            fwrite($fp, 'example');
+            rewind($fp);
+            $stream = new WeakReadOnlyFile($fp);
+            fseek($fp, 1);
+            $this->expectException(CryptoException\FileModified::class);
+            $stream->readBytes(1);
+        } finally {
+            fclose($fp);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    #[TestWith([MutableFile::class])]
+    #[TestWith([WeakReadOnlyFile::class])]
+    public function testPrematureEndOfStream(string $class): void
+    {
+        $fp = tmpfile();
+        try {
+            fwrite($fp, 'example');
+            rewind($fp);
+            $stream = new $class($fp);
+            ftruncate($fp, 0);
+            $this->expectException(CryptoException\FileAccessDenied::class);
+            $stream->readBytes(1, true);
+        } finally {
+            fclose($fp);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRejectedStreamWrite(): void
+    {
+        require_once __DIR__ . '/RemoteStream.php';
+        stream_wrapper_register('halitereadonly', RemoteStream::class);
+        try {
+            $fp = fopen('halitereadonly://paragon_avatar.png', 'wb');
+            try {
+                $file = new MutableFile($fp);
+                $this->expectException(CryptoException\FileAccessDenied::class);
+                $file->writeBytes('example');
+            } finally {
+                fclose($fp);
+            }
+        } finally {
+            stream_wrapper_unregister('halitereadonly');
+        }
     }
 }

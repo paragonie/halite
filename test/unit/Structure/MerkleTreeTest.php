@@ -5,6 +5,7 @@ use ParagonIE\Halite\Structure\{
     MerkleTree,
     Node
 };
+use ParagonIE\Halite\Alerts\InvalidDigestLength;
 use PHPUnit\Framework\TestCase;
 
 final class MerkleTreeTest extends TestCase
@@ -21,6 +22,9 @@ final class MerkleTreeTest extends TestCase
         $this->assertSame(8, MerkleTree::getSizeRoundedUp(8));
     }
 
+    /**
+     * @throws Exception
+     */
     public function testExpectedBehavior()
     {
         $treeA = new MerkleTree(
@@ -30,6 +34,7 @@ final class MerkleTreeTest extends TestCase
             new Node('d'),
             new Node('e')
         );
+        $this->assertSame($treeA, $treeA->triggerRootCalculation());
         $this->assertSame(
             '6781891a87aa476454b74dc635c5cdebfc8f887438829ce2e81423f54906c058',
             $treeA->getRoot()
@@ -83,6 +88,9 @@ final class MerkleTreeTest extends TestCase
         );
     }
 
+    /**
+     * @throws Exception
+     */
     public function testDifferentHashSize()
     {
         $treeA = new MerkleTree(
@@ -105,15 +113,20 @@ final class MerkleTreeTest extends TestCase
         try {
             $treeA->setHashSize(SODIUM_CRYPTO_GENERICHASH_BYTES_MIN - 1);
             $this->fail('Invalid hash size accepted');
-        } catch (\ParagonIE\Halite\Alerts\InvalidDigestLength $ex) {
+        } catch (InvalidDigestLength) {
+            $this->addToAssertionCount(1);
         }
         try {
             $treeA->setHashSize(SODIUM_CRYPTO_GENERICHASH_BYTES_MAX + 1);
             $this->fail('Invalid hash size accepted');
-        } catch (\ParagonIE\Halite\Alerts\InvalidDigestLength $ex) {
+        } catch (InvalidDigestLength) {
+            $this->addToAssertionCount(1);
         }
     }
 
+    /**
+     * @throws Exception
+     */
     public function testPersonalizedHash()
     {
         $treeA = new MerkleTree(

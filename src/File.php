@@ -66,6 +66,8 @@ use function
  */
 final class File
 {
+    private const int BUFFER_SIZE = 1048576;
+
     /**
      * Don't allow this to be instantiated.
      *
@@ -217,7 +219,7 @@ final class File
             $readOnly->reset(Sodium::CRYPTO_SIGN_MLDSA44_BYTES);
             return self::writePlaintext($output, static function (MutableFile $mutable) use ($readOnly): bool {
                 while ($readOnly->getPos() < $readOnly->getSize()) {
-                    $mutable->writeBytes($readOnly->readBytes(min(1048576, $readOnly->remainingBytes())));
+                    $mutable->writeBytes($readOnly->readBytes(min(self::BUFFER_SIZE, $readOnly->remainingBytes())));
                 }
                 return true;
             });
@@ -575,72 +577,31 @@ final class File
         string|bool $encoding = Halite::ENCODE_BASE64URLSAFE,
         ?MutableFile $copyTo = null
     ): string {
-        $config = self::getConfig(
-            Halite::HALITE_VERSION_FILE,
-            'checksum'
-        );
-
-        // 1. Initialize the hash context
-        if ($key instanceof AuthenticationKey) {
-            // AuthenticationKey is for HMAC, but we can use it for keyed hashes too
-            $state = sodium_crypto_generichash_init(
-                $key->getRawKeyMaterial(),
-                (int) $config->HASH_LEN
+        if ($key !== null && !$key instanceof AuthenticationKey && !$key instanceof SignaturePublicKey) {
+            throw new InvalidKey(
+                'Argument 2: Expected an instance of AuthenticationKey or SignaturePublicKey'
             );
-        } elseif($config->CHECKSUM_PUBKEY && ($key instanceof SignaturePublicKey)) {
-            // In version 2, we use the public key as a hash key
-            $state = sodium_crypto_generichash_init('', (int) $config->HASH_LEN);
+        }
+        $state = sodium_crypto_generichash_init(
+            $key instanceof AuthenticationKey ? $key->getRawKeyMaterial() : '',
+            SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
+        );
+        if ($key instanceof SignaturePublicKey) {
             sodium_crypto_generichash_update(
                 $state,
                 Util::PAE('Halite|v6|FileDigest', $key->getRawKeyMaterial())
             );
-        // @codeCoverageIgnoreStart
-        } elseif (isset($key)) {
-        // @codeCoverageIgnoreEnd
-            throw new InvalidKey(
-                'Argument 2: Expected an instance of AuthenticationKey or SignaturePublicKey'
-            );
-        } else {
-            $state = sodium_crypto_generichash_init(
-                '',
-                (int) $config->HASH_LEN
-            );
         }
 
-        // 2. Calculate the hash
-        $size = $fileStream->getSize();
         while ($fileStream->remainingBytes() > 0) {
-            // Don't go past the file size even if $config->BUFFER is not an even multiple of it:
-            if (($fileStream->getPos() + (int) $config->BUFFER) > $size) {
-                $amount_to_read = ($size - $fileStream->getPos());
-            } else {
-                // @codeCoverageIgnoreStart
-                $amount_to_read = (int) $config->BUFFER;
-                // @codeCoverageIgnoreEnd
-            }
-            $read = $fileStream->readBytes($amount_to_read);
+            $read = $fileStream->readBytes(min(self::BUFFER_SIZE, $fileStream->remainingBytes()));
             sodium_crypto_generichash_update($state, $read);
             $copyTo?->writeBytes($read);
         }
 
-        // 3. Do we want a raw checksum?
         $encoder = Halite::chooseEncoder($encoding);
-        if ($encoder) {
-            return (string) $encoder(
-                sodium_crypto_generichash_final(
-                    // @codeCoverageIgnoreStart
-                    $state,
-                    // @codeCoverageIgnoreEnd
-                    (int) $config->HASH_LEN
-                )
-            );
-        }
-        return (string) sodium_crypto_generichash_final(
-            // @codeCoverageIgnoreStart
-            $state,
-            // @codeCoverageIgnoreEnd
-            (int) $config->HASH_LEN
-        );
+        $digest = sodium_crypto_generichash_final($state, SODIUM_CRYPTO_GENERICHASH_BYTES_MAX);
+        return $encoder ? (string) $encoder($digest) : $digest;
     }
 
     /**
@@ -1061,11 +1022,9 @@ final class File
         string $mode = 'encrypt'
     ): Config {
         if (Util::chrToInt($header[0]) !== 49 || Util::chrToInt($header[1]) !== 65) {
-            // @codeCoverageIgnoreStart
             throw new InvalidMessage(
                 'Invalid version tag'
             );
-            // @codeCoverageIgnoreEnd
         }
         $major = Util::chrToInt($header[2]);
         $minor = Util::chrToInt($header[3]);
@@ -1076,10 +1035,6 @@ final class File
         } elseif ($mode === 'seal') {
             return new SymmetricConfig(
                 self::getConfigSeal($major, $minor)
-            );
-        } elseif ($mode === 'checksum') {
-            return new SymmetricConfig(
-                self::getConfigChecksum($major, $minor)
             );
         }
         // @codeCoverageIgnoreStart
@@ -1100,7 +1055,7 @@ final class File
     protected static function getConfigEncrypt(int $major, int $minor): array
     {
         $config = SymmetricConfig::getConfigEncrypt($major, $minor);
-        $config['BUFFER'] = 1048576;
+        $config['BUFFER'] = self::BUFFER_SIZE;
         if ($major === 5) {
             // Version 5.2 files use a 32-byte tag, unlike messages and v6 files.
             $config['MAC_SIZE'] = 32;
@@ -1126,43 +1081,6 @@ final class File
         $config['PUBLICKEY_BYTES'] = Sodium::CRYPTO_KEM_XWING_CIPHERTEXTBYTES;
         $config['SHORTEST_CIPHERTEXT_LENGTH'] += Sodium::CRYPTO_KEM_XWING_CIPHERTEXTBYTES;
         return $config;
-    }
-
-    /**
-     * Get the configuration for encrypt operations
-     *
-     * @param int $major
-     * @param int $minor
-     * @return array
-     * @throws InvalidMessage
-     */
-    protected static function getConfigChecksum(int $major, int $minor): array
-    {
-        if ($major === 6 && $minor === 0) {
-            return [
-                'CHECKSUM_PUBKEY' => true,
-                'BUFFER' => 1048576,
-                'HASH_LEN' => 64
-            ];
-        }
-        if ($major === 5) {
-            return [
-                'CHECKSUM_PUBKEY' => true,
-                'BUFFER' => 1048576,
-                'HASH_LEN' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
-            ];
-        } elseif ($major === 3 || $major === 4) {
-            return [
-                'CHECKSUM_PUBKEY' => true,
-                'BUFFER' => 1048576,
-                'HASH_LEN' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
-            ];
-        }
-        // @codeCoverageIgnoreStart
-        throw new InvalidMessage(
-            'Invalid version tag'
-        );
-        // @codeCoverageIgnoreEnd
     }
 
     /**
@@ -1218,11 +1136,9 @@ final class File
 
         // Check that our input file was not modified before we MAC it
         if (!hash_equals($input->getHash(), $initHash)) {
-            // @codeCoverageIgnoreStart
             throw new FileModified(
                 'Read-only file has been modified since it was opened for reading'
             );
-            // @codeCoverageIgnoreEnd
         }
         $written += $output->writeBytes(
             sodium_crypto_generichash_final($mac, (int) $config->MAC_SIZE),
@@ -1276,9 +1192,7 @@ final class File
                     $cipher_end - $input->getPos()
                 );
             } else {
-                // @codeCoverageIgnoreStart
                 $read = $input->readBytes((int) $config->BUFFER);
-                // @codeCoverageIgnoreEnd
             }
 
             // Version 2+ uses a keyed BLAKE2b hash instead of HMAC
@@ -1300,11 +1214,9 @@ final class File
                 $chunkMAC = array_shift($chunk_macs);
                 if (!hash_equals($chunkMAC, $calc)) {
                     // This chunk was altered after the original MAC was verified
-                    // @codeCoverageIgnoreStart
                     throw new InvalidMessage(
                         'Invalid message authentication code'
                     );
-                    // @codeCoverageIgnoreEnd
                 }
             }
 
@@ -1364,9 +1276,7 @@ final class File
                 $break = true;
                 $read = $input->readBytes($cipher_end - $input->getPos());
             } else {
-                // @codeCoverageIgnoreStart
                 $read = $input->readBytes((int) $config->BUFFER);
-                // @codeCoverageIgnoreEnd
             }
 
             /**
@@ -1379,9 +1289,7 @@ final class File
             // Copy the hash state then store the MAC of this chunk
             $chunkMAC = Util::safeStrcpy($mac);
             $chunkMACs []= sodium_crypto_generichash_final(
-                // @codeCoverageIgnoreStart
                 $chunkMAC,
-                // @codeCoverageIgnoreEnd
                 (int) $config->MAC_SIZE
             );
         }
@@ -1390,9 +1298,7 @@ final class File
          * We should now have enough data to generate an identical MAC
          */
         $finalHMAC = sodium_crypto_generichash_final(
-            // @codeCoverageIgnoreStart
             $mac,
-            // @codeCoverageIgnoreEnd
             (int) $config->MAC_SIZE
         );
 

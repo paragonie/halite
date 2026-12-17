@@ -1,5 +1,6 @@
 <?php
 
+use ParagonIE\Halite\Halite;
 use PHPUnit\Framework\TestCase;
 use ParagonIE\Halite\Alerts\ConfigDirectiveNotFound;
 use ParagonIE\Halite\Config;
@@ -55,5 +56,15 @@ class ConfigTest extends TestCase
         } catch (\ParagonIE\Halite\Alerts\InvalidMessage $ex) {
             $this->assertSame('Invalid version tag', $ex->getMessage());
         }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testConfigurationCannotBeOverwritten(): void
+    {
+        $config = SymmetricConfig::getConfig(Halite::HALITE_VERSION);
+        $config->MAC_SIZE = 32;
+        $this->assertSame(64, $config->MAC_SIZE);
     }
 }

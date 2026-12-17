@@ -307,4 +307,32 @@ final class SymmetricTest extends TestCase
         $this->expectException(CryptoException\InvalidMessage::class);
         Symmetric::decrypt('invalid', new EncryptionKey(new HiddenString(str_repeat('A', 32))));
     }
+
+    /**
+     * @throws Exception
+     */
+    public function testTruncatedCurrentMessage(): void
+    {
+        $this->expectException(CryptoException\InvalidMessage::class);
+        $this->expectExceptionMessage('Message is too short');
+        Symmetric::unpackMessageForDecryption(Halite::HALITE_VERSION . str_repeat("\0", 119));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testUnsupportedMacAlgorithmFailsVerification(): void
+    {
+        $config = new Config(['MAC_ALGO' => 'unknown', 'MAC_SIZE' => 64]);
+        $key = new AuthenticationKey(new HiddenString(str_repeat('a', 32)));
+        $this->assertFalse(
+            Symmetric::verify(
+                'example',
+                $key,
+                str_repeat('x', 64),
+                true,
+                $config
+            )
+        );
+    }
 }

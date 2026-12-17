@@ -36,7 +36,6 @@ class Key
      * Don't let this ever succeed
      *
      * @throws CannotCloneKey
-     * @codeCoverageIgnore
      */
     public function __clone()
     {
@@ -58,7 +57,6 @@ class Key
      * Hide this from var_dump(), etc.
      *
      * @return array
-     * @codeCoverageIgnore
      */
     public function __debugInfo()
     {
@@ -84,7 +82,6 @@ class Key
     /**
      * Don't allow this object to ever be serialized
      * @throws CannotSerializeKey
-     * @codeCoverageIgnore
      */
     public function __serialize(): array
     {
@@ -94,7 +91,6 @@ class Key
     /**
      * Don't allow this object to ever be unserialized
      * @throws CannotSerializeKey
-     * @codeCoverageIgnore
      */
     public function __unserialize(array $data): void
     {
@@ -105,7 +101,6 @@ class Key
      * Get public keys
      *
      * @return string
-     * @codeCoverageIgnore
      */
     public function __toString()
     {

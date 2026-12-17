@@ -7,6 +7,7 @@ use ParagonIE\Halite\KeyFactory;
 use ParagonIE\Halite\Alerts as CryptoException;
 use ParagonIE\Halite\Alerts\InvalidMessage;
 use ParagonIE\HiddenString\HiddenString;
+use ParagonIE\Halite\Symmetric\Crypto;
 use PHPUnit\Framework\TestCase;
 
 final class PasswordTest extends TestCase
@@ -232,5 +233,18 @@ final class PasswordTest extends TestCase
         $this->assertTrue(
             Password::needsRehash($hash, $key, 'anything')
         );
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testOlderPasswordRecordNeedsRehash(): void
+    {
+        if (!extension_loaded('sodium')) {
+            $this->markTestSkipped('Libsodium not installed');
+        }
+        $key = KeyFactory::generateEncryptionKey();
+        $record = Crypto::encrypt(new HiddenString('$argon2i$v=19$'), $key);
+        self::assertTrue(Password::needsRehash($record, $key));
     }
 }

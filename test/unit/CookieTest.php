@@ -7,6 +7,7 @@ use ParagonIE\Halite\KeyFactory;
 use ParagonIE\Halite\Password;
 use ParagonIE\Halite\Symmetric\Crypto;
 use ParagonIE\HiddenString\HiddenString;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 final class CookieTest extends TestCase
@@ -51,5 +52,22 @@ final class CookieTest extends TestCase
     {
         $this->expectException(InvalidMessage::class);
         Password::needsRehash('MUIGA!!!', KeyFactory::generateEncryptionKey());
+    }
+
+    /**
+     * @throws Exception
+     */
+    #[RunInSeparateProcess]
+    public function testStoreJsonCookie(): void
+    {
+        $cookie = new Cookie(KeyFactory::generateEncryptionKey());
+        self::assertTrue($cookie->store('example', ['item' => 42]));
+        self::assertTrue($cookie->store('options', 'test', sameSite: 'Strict'));
+    }
+
+    public function testCookieDebugOutput(): void
+    {
+        $cookie = new Cookie(KeyFactory::generateEncryptionKey());
+        self::assertSame(['key' => 'private'], $cookie->__debugInfo());
     }
 }

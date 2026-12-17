@@ -114,11 +114,9 @@ class ReadOnlyFile implements StreamInterface
                 'Argument 1: Expected a filename or resource'
             );
         }
-        // @codeCoverageIgnoreStart
         $this->hashKey = !empty($key)
             ? $key->getRawKeyMaterial()
             : '';
-        // @codeCoverageIgnoreEnd
     }
 
     /**
@@ -228,7 +226,6 @@ class ReadOnlyFile implements StreamInterface
      */
     public function readBytes(int $num, bool $skipTests = false): string
     {
-        // @codeCoverageIgnoreStart
         if ($num < 0) {
             throw new CannotPerformOperation('num < 0');
         } elseif ($num === 0) {
@@ -238,24 +235,19 @@ class ReadOnlyFile implements StreamInterface
             throw new CannotPerformOperation('Out-of-bounds read');
         }
         $buf = '';
-        // @codeCoverageIgnoreEnd
         $remaining = $num;
         if (!$skipTests) {
             $this->toctouTest();
         }
         do {
-            // @codeCoverageIgnoreStart
             if ($remaining <= 0) {
                 break;
             }
-            // @codeCoverageIgnoreEnd
             $read = fread($this->fp, $remaining);
             if ($read === false || $read === '') {
-                // @codeCoverageIgnoreStart
                 throw new FileAccessDenied(
                     'Could not read from the file'
                 );
-                // @codeCoverageIgnoreEnd
             }
             $buf .= $read;
             $readSize = Binary::safeStrlen($read);
@@ -290,11 +282,9 @@ class ReadOnlyFile implements StreamInterface
             $this->pos = $position;
             return true;
         }
-        // @codeCoverageIgnoreStart
         throw new CannotPerformOperation(
             'fseek() failed'
         );
-        // @codeCoverageIgnoreEnd
     }
 
     /**
@@ -307,11 +297,9 @@ class ReadOnlyFile implements StreamInterface
     public function toctouTest(): void
     {
         if (ftell($this->fp) !== $this->pos) {
-            // @codeCoverageIgnoreStart
             throw new FileModified(
                 'Read-only file has been modified since it was opened for reading'
             );
-            // @codeCoverageIgnoreEnd
         }
         $stat = $this->fstat();
         if ($stat['size'] !== $this->stat['size']) {

@@ -158,7 +158,6 @@ final class Crypto
         $decoder = Halite::chooseEncoder($encoding, true);
         if (is_callable($decoder)) {
             // We were given encoded data:
-            // @codeCoverageIgnoreStart
             try {
                 /** @var string $ciphertext */
                 $ciphertext = $decoder($ciphertext);
@@ -167,7 +166,6 @@ final class Crypto
                     'Invalid character encoding'
                 );
             }
-            // @codeCoverageIgnoreEnd
         }
         /**
          * @var string $version
@@ -344,7 +342,6 @@ final class Crypto
      *
      * @throws InvalidMessage
      * @throws TypeError
-     * @codeCoverageIgnore
      */
     public static function unpackMessageForDecryption(string $ciphertext): array
     {
@@ -460,10 +457,8 @@ final class Crypto
                 $secretKey->getRawKeyMaterial(),
                 $config
             );
-        // @codeCoverageIgnoreStart
         } catch (InvalidMessage $ex) {
             return false;
-        // @codeCoverageIgnoreEnd
         }
     }
 
@@ -520,11 +515,9 @@ final class Crypto
         SymmetricConfig $config
     ): bool {
         if (Binary::safeStrlen($mac) !== $config->MAC_SIZE) {
-            // @codeCoverageIgnoreStart
             throw new InvalidSignature(
                 'Argument 1: Message Authentication Code is not the correct length; is it encoded?'
             );
-            // @codeCoverageIgnoreEnd
         }
         if ($config->MAC_ALGO === 'BLAKE2b') {
             $calc = sodium_crypto_generichash(

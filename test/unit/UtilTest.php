@@ -5,6 +5,8 @@ use ParagonIE\Halite\Alerts\CannotPerformOperation;
 use ParagonIE\Halite\Alerts\InvalidDigestLength;
 use ParagonIE\Halite\Util;
 use ParagonIE\Halite\Alerts\InvalidType;
+use ParagonIE\Halite\Config;
+use ParagonIE\Halite\KeyFactory;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -209,5 +211,15 @@ final class UtilTest extends TestCase
             $this->fail('Incorrect string length should throw an exception.');
         } catch (InvalidType $ex) {
         }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testLegacyKeySplittingIsRejected(): void
+    {
+        $config = new Config(['HKDF_USE_INFO' => false]);
+        $this->expectException(CannotPerformOperation::class);
+        Util::splitKeys(KeyFactory::generateEncryptionKey(), str_repeat('s', 32), $config);
     }
 }

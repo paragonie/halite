@@ -28,9 +28,7 @@ use function array_key_exists;
  * @property bool $HASH_SCALARMULT
  *
  * SymmetricCrypto:
- * @property bool $CHECKSUM_PUBKEY
  * @property int $BUFFER
- * @property int $HASH_LEN
  * @property int $SHORTEST_CIPHERTEXT_LENGTH
  * @property int $NONCE_BYTES
  * @property int $HKDF_SALT_LEN
@@ -82,7 +80,6 @@ class Config
      * @param string $key
      * @param mixed $value
      * @return void
-     * @codeCoverageIgnore
      */
     public function __set(string $key, mixed $value = null): void
     {

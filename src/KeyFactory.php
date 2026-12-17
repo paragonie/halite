@@ -192,11 +192,9 @@ final class KeyFactory
         $kdfLimits = self::getSecurityLevels($level, $alg);
         // VERSION 2+ (argon2)
         if (Binary::safeStrlen($salt) !== SODIUM_CRYPTO_PWHASH_SALTBYTES) {
-            // @codeCoverageIgnoreStart
             throw new InvalidSalt(
                 'Expected ' . SODIUM_CRYPTO_PWHASH_SALTBYTES . ' bytes, got ' . Binary::safeStrlen($salt)
             );
-            // @codeCoverageIgnoreEnd
         }
         $secretKey = sodium_crypto_pwhash(
             SODIUM_CRYPTO_AUTH_KEYBYTES,
@@ -238,11 +236,9 @@ final class KeyFactory
         $kdfLimits = self::getSecurityLevels($level, $alg);
         // VERSION 2+ (argon2)
         if (Binary::safeStrlen($salt) !== SODIUM_CRYPTO_PWHASH_SALTBYTES) {
-            // @codeCoverageIgnoreStart
             throw new InvalidSalt(
                 'Expected ' . SODIUM_CRYPTO_PWHASH_SALTBYTES . ' bytes, got ' . Binary::safeStrlen($salt)
             );
-            // @codeCoverageIgnoreEnd
         }
         $secretKey = sodium_crypto_pwhash(
             SODIUM_CRYPTO_STREAM_KEYBYTES,
@@ -283,11 +279,9 @@ final class KeyFactory
         $kdfLimits = self::getSecurityLevels($level, $alg);
         // VERSION 2+ (argon2)
         if (Binary::safeStrlen($salt) !== SODIUM_CRYPTO_PWHASH_SALTBYTES) {
-            // @codeCoverageIgnoreStart
             throw new InvalidSalt(
                 'Expected ' . SODIUM_CRYPTO_PWHASH_SALTBYTES . ' bytes, got ' . Binary::safeStrlen($salt)
             );
-            // @codeCoverageIgnoreEnd
         }
         // XWing encapsulation key pair
         $seed = sodium_crypto_pwhash(
@@ -338,11 +332,9 @@ final class KeyFactory
         $kdfLimits = self::getSecurityLevels($level, $alg);
         // VERSION 2+ (argon2)
         if (Binary::safeStrlen($salt) !== SODIUM_CRYPTO_PWHASH_SALTBYTES) {
-            // @codeCoverageIgnoreStart
             throw new InvalidSalt(
                 'Expected ' . SODIUM_CRYPTO_PWHASH_SALTBYTES . ' bytes, got ' . Binary::safeStrlen($salt)
             );
-            // @codeCoverageIgnoreEnd
         }
         // Digital signature keypair
         $seed = sodium_crypto_pwhash(
@@ -376,7 +368,6 @@ final class KeyFactory
      * @return int[]
      *
      * @throws InvalidType
-     * @codeCoverageIgnore
      */
     public static function getSecurityLevels(
         string $level = self::INTERACTIVE,
@@ -616,7 +607,6 @@ final class KeyFactory
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError
-     * @codeCoverageIgnore
      */
     public static function loadAuthenticationKey(string $filePath): AuthenticationKey
     {
@@ -641,7 +631,6 @@ final class KeyFactory
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError
-     * @codeCoverageIgnore
      */
     public static function loadEncryptionKey(string $filePath): EncryptionKey
     {
@@ -666,7 +655,6 @@ final class KeyFactory
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError
-     * @codeCoverageIgnore
      */
     public static function loadEncapsKey(string $filePath): EncapsKey
     {
@@ -691,7 +679,6 @@ final class KeyFactory
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError
-     * @codeCoverageIgnore
      */
     public static function loadDecapsKey(string $filePath): DecapsKey
     {
@@ -716,7 +703,6 @@ final class KeyFactory
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError
-     * @codeCoverageIgnore
      */
     public static function loadSignaturePublicKey(string $filePath): SignaturePublicKey
     {
@@ -741,7 +727,6 @@ final class KeyFactory
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError
-     * @codeCoverageIgnore
      */
     public static function loadSignatureSecretKey(string $filePath): SignatureSecretKey
     {
@@ -766,7 +751,6 @@ final class KeyFactory
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError
-     * @codeCoverageIgnore
      */
     public static function loadEncapsulationKeyPair(string $filePath): EncapsulationKeyPair
     {
@@ -793,7 +777,6 @@ final class KeyFactory
      * @throws InvalidKey
      * @throws SodiumException
      * @throws TypeError
-     * @codeCoverageIgnore
      */
     public static function loadSignatureKeyPair(string $filePath): SignatureKeyPair
     {

@@ -1230,4 +1230,72 @@ final class FileTest extends TestCase
         unlink(__DIR__.'/tmp/invalid-out.txt');
     }
 
+    /**
+     * @throws Exception
+     */
+    public function testMissingSignatureLeavesDestinationIntact(): void
+    {
+        $recipient = KeyFactory::generateEncapsulationKeyPair();
+        $sender = KeyFactory::generateSignatureKeyPair();
+        $input = tempnam(sys_get_temp_dir(), 'plain');
+        $sealed = tempnam(sys_get_temp_dir(), 'sealed');
+        $output = tempnam(sys_get_temp_dir(), 'output');
+        try {
+            file_put_contents($input, 'unsigned');
+            file_put_contents($output, 'previous');
+            File::seal($input, $sealed, $recipient->getPublicKey());
+            try {
+                File::asymmetricDecrypt($sealed, $output, $recipient->getSecretKey(), $sender->getPublicKey());
+                self::fail('Expected a signature');
+            } catch (CryptoException\InvalidSignature $ex) {
+                self::assertSame('Missing file signature', $ex->getMessage());
+                self::assertSame('previous', file_get_contents($output));
+            }
+        } finally {
+            unlink($input);
+            unlink($sealed);
+            unlink($output);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testDirectoryIsNotAnOutputFile(): void
+    {
+        $this->expectException(CryptoException\FileAccessDenied::class);
+        File::decrypt(__FILE__, __DIR__, KeyFactory::generateEncryptionKey());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testEncryptionDetectsChangedContents(): void
+    {
+        $input = tmpfile();
+        $output = tmpfile();
+        try {
+            fwrite($input, 'first');
+            rewind($input);
+            $reader = new class($input) extends WeakReadOnlyFile {
+                public function __construct(private $handle)
+                {
+                    parent::__construct($handle);
+                }
+
+                public function readBytes(int $num, bool $skipTests = false): string
+                {
+                    $bytes = parent::readBytes($num, $skipTests);
+                    rewind($this->handle);
+                    fwrite($this->handle, 'other');
+                    return $bytes;
+                }
+            };
+            $this->expectException(CryptoException\FileModified::class);
+            File::encrypt($reader, new MutableFile($output), KeyFactory::generateEncryptionKey());
+        } finally {
+            fclose($input);
+            fclose($output);
+        }
+    }
 }

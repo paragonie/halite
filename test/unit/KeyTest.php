@@ -14,6 +14,10 @@ use ParagonIE\Halite\Symmetric\AuthenticationKey;
 use ParagonIE\Halite\Symmetric\EncryptionKey;
 use ParagonIE\Halite\Util;
 use ParagonIE\HiddenString\HiddenString;
+use ParagonIE\Halite\SignatureKeyPair;
+use ParagonIE\Halite\Asymmetric\SecretKey;
+use ParagonIE\Halite\Key;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -597,5 +601,186 @@ class KeyTest extends TestCase
                 $ex->getMessage()
             );
         }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testEncapsulationKeyMismatch(): void
+    {
+        $secret = KeyFactory::generateEncapsulationKeyPair()->getSecretKey();
+        $other = KeyFactory::generateEncapsulationKeyPair()->getPublicKey();
+        $this->expectException(InvalidKey::class);
+        $this->expectExceptionMessage('Public and secret keys do not match');
+        new DecapsKey(new HiddenString($secret->getRawKeyMaterial()), new HiddenString($other->getRawKeyMaterial()));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testSignatureContainerMismatch(): void
+    {
+        $secret = KeyFactory::generateSignatureKeyPair()->getSecretKey();
+        $other = KeyFactory::generateSignatureKeyPair()->getPublicKey();
+        $this->expectException(InvalidKey::class);
+        $this->expectExceptionMessage('Public and secret keys do not match');
+        new SignatureSecretKey(
+            new HiddenString($secret->getRawKeyMaterial()),
+            new HiddenString($other->getRawKeyMaterial())
+        );
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testSignaturePairMismatch(): void
+    {
+        $secret = KeyFactory::generateSignatureKeyPair()->getSecretKey();
+        $other = KeyFactory::generateSignatureKeyPair()->getPublicKey();
+        $this->expectException(InvalidKey::class);
+        $this->expectExceptionMessage('Public and secret keys do not match');
+        new SignatureKeyPair($secret, $other);
+    }
+
+    /**
+     * @throws Exception
+     */
+    #[TestWith(['deriveAuthenticationKey', 15])]
+    #[TestWith(['deriveEncryptionKey', 17])]
+    #[TestWith(['deriveEncapsulationKeyPair', 15])]
+    #[TestWith(['deriveSignatureKeyPair', 17])]
+    public function testRejectInvalidSaltLength(string $method, int $length): void
+    {
+        if (!extension_loaded('sodium')) {
+            $this->markTestSkipped('Libsodium not installed');
+        }
+        $this->expectException(CryptoException\InvalidSalt::class);
+        $this->expectExceptionMessage("Expected 16 bytes, got $length");
+        KeyFactory::$method(new HiddenString('example'), str_repeat('s', $length));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testLegacyArgon2iSensitiveLimits(): void
+    {
+        if (!extension_loaded('sodium')) {
+            $this->markTestSkipped('Libsodium not installed');
+        }
+        $this->assertSame(
+            [8, 536870912],
+            KeyFactory::getSecurityLevels(KeyFactory::SENSITIVE, SODIUM_CRYPTO_PWHASH_ALG_ARGON2I13)
+        );
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testSymmetricKeyFilesRetainTheirRoles(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'halite-key-');
+        try {
+            $auth = KeyFactory::generateAuthenticationKey();
+            $this->assertTrue(KeyFactory::save($auth, $path));
+            $this->assertSame(
+                $auth->getRawKeyMaterial(),
+                KeyFactory::loadAuthenticationKey($path)->getRawKeyMaterial()
+            );
+
+            $enc = KeyFactory::generateEncryptionKey();
+            $this->assertTrue(KeyFactory::save($enc, $path));
+            $this->assertSame($enc->getRawKeyMaterial(), KeyFactory::loadEncryptionKey($path)->getRawKeyMaterial());
+            $this->expectException(InvalidKey::class);
+            KeyFactory::loadAuthenticationKey($path);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testSecretKeyFilesReconstructPublicKeys(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'halite-key-');
+        try {
+            $recipient = KeyFactory::generateEncapsulationKeyPair();
+            $this->assertTrue(KeyFactory::save($recipient, $path));
+            $this->assertSame(
+                $recipient->getPublicKey()->getRawKeyMaterial(),
+                KeyFactory::loadDecapsKey($path)->derivePublicKey()->getRawKeyMaterial()
+            );
+            $sender = KeyFactory::generateSignatureKeyPair();
+            $this->assertTrue(KeyFactory::save($sender, $path));
+            $this->assertSame(
+                $sender->getPublicKey()->getRawKeyMaterial(),
+                KeyFactory::loadSignatureSecretKey($path)->derivePublicKey()->getRawKeyMaterial()
+            );
+            $this->assertSame(
+                $sender->getSecretKey()->getRawKeyMaterial(),
+                KeyFactory::loadSignatureKeyPair($path)->getSecretKey()->getRawKeyMaterial()
+            );
+        } finally {
+            unlink($path);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testRejectUntypedExport(): void
+    {
+        $this->expectException(InvalidKey::class);
+        KeyFactory::export(new Key(new HiddenString('untyped')));
+    }
+
+    public function testBaseSecretKeyCannotDerivePublicKey(): void
+    {
+        $key = new SecretKey(new HiddenString('secret'), new HiddenString('public'));
+        $this->expectException(CryptoException\CannotPerformOperation::class);
+        $key->derivePublicKey();
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testKeyDisplay(): void
+    {
+        $pair = KeyFactory::generateEncapsulationKeyPair();
+        $this->assertSame('', (string) $pair->getSecretKey());
+        $this->assertSame($pair->getPublicKey()->getRawKeyMaterial(), (string) $pair->getPublicKey());
+        $this->assertSame(
+            ['isAsymmetricKey' => true, 'isPublicKey' => false, 'isSigningKey' => false],
+            $pair->getSecretKey()->__debugInfo()
+        );
+        $this->assertSame(
+            ['privateKey' => '**protected**', 'publicKey' => '**protected**'],
+            $pair->__debugInfo()
+        );
+    }
+
+    public function testCannotCloneKey(): void
+    {
+        $key = KeyFactory::generateEncryptionKey();
+        $this->expectException(CryptoException\CannotCloneKey::class);
+        $copy = clone $key;
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCannotSerializeKey(): void
+    {
+        $this->expectException(CryptoException\CannotSerializeKey::class);
+        serialize(KeyFactory::generateEncryptionKey());
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testCannotRestoreKeyFromSerializedData(): void
+    {
+        $this->expectException(CryptoException\CannotSerializeKey::class);
+        KeyFactory::generateEncryptionKey()->__unserialize([]);
     }
 }

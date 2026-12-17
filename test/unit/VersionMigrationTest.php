@@ -265,4 +265,43 @@ final class VersionMigrationTest extends TestCase
             $this->assertSame($keyMaterial, $key->getRawKeyMaterial());
         }
     }
+
+    /**
+     * @throws Exception
+     */
+    public function testTruncatedExport(): void
+    {
+        $this->expectException(InvalidKey::class);
+        KeyFactory::getKeyDataFromString('short');
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testBadChecksum(): void
+    {
+        $this->expectException(InvalidKey::class);
+        $this->expectExceptionMessage('Checksum validation fail');
+        KeyFactory::getKeyDataFromString(str_repeat('x', 101));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testUnsupportedKeyVersion(): void
+    {
+        $body = "\x31\x40\x07\x00" . str_repeat('x', 32);
+        $this->expectException(InvalidKey::class);
+        $this->expectExceptionMessage('Unsupported key version');
+        KeyFactory::getKeyDataFromString($body . sodium_crypto_generichash($body, '', 64));
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function testMissingKeyFile(): void
+    {
+        $this->expectException(CannotPerformOperation::class);
+        KeyFactory::loadEncryptionKey(__DIR__ . '/missing/key');
+    }
 }

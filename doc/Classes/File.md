@@ -1,103 +1,83 @@
 # File
 
-**Namespace**: `\ParagonIE\Halite`
+All methods on `ParagonIE\Halite\File` are static.
+
+Pass a path or a [ReadOnlyFile](Stream/ReadOnlyFile.md) for input and a path or a [MutableFile](Stream/MutableFile.md)
+for output. Wrap open handles in the appropriate class before passing them to these methods. Use a separate output path
+because opening it for writing can truncate an existing file.
+
+For encryption and decryption, supply the same additional authenticated data (`$aad`) on both calls. Halite v6 treats 
+`null` and an empty string alike. When reading a file encrypted with Halite 5.2, preserve the original distinction
+between omitted AAD and an empty string.
+
+For checksums and signatures, `$encoding` defaults to URL-safe Base64. Pass `true` for raw bytes, `false` for 
+hexadecimal, or a `Halite::ENCODE_*` constant. These methods read the whole file and restore the position of a 
+user-supplied `ReadOnlyFile`, including when they throw.
 
 ## Methods
 
 ### `checksum()`
 
-> `public static` checksum(`$filepath`, [`?Key`](Key.md) `$key = null`, `$raw = false`) : `string`
+> `checksum($filePath, ?Key $key = null, bool|string $encoding = Halite::ENCODE_BASE64URLSAFE): string`
 
-Calculates a BLAKE2b-512 hash of the given file.
-
-* `$filepath` - Path to a file (or an open file handle)
-* `$key` (optional, should be an [`AuthenticationKey`](Symmetric/AuthenticationKey.md) or [`SignaturePublicKey`](Asymmetric/SignaturePublicKey.md))
-* `$raw` - Set to `TRUE` if you don't want a hexadecimal string returned
+Calculate a BLAKE2b-512 checksum. The optional key can be an
+[AuthenticationKey](Symmetric/AuthenticationKey.md) for a keyed hash or a
+[SignaturePublicKey](Asymmetric/SignaturePublicKey.md) for the digest used in file signing.
 
 ### `encrypt()`
 
-> `public static` encrypt(`$input`, `$output`, [`EncryptionKey`](Symmetric/EncryptionKey.md) `$key`): `string`
+> `encrypt($input, $output, EncryptionKey $key, ?string $aad = null): int`
 
-Encrypt the contents of `$input` (either a string containing the path to a file, or an open file 
-handle), and store it in the file (handle?) at `$output`.
-
-Both `$input` and `$output` can be a string, a resource, or an object whose class implements `StreamInterface`.
-In the object case, `$input` must be an instance of [`ReadOnlyFile`](Stream/ReadOnlyFile.md) and `$output` must
-be an instance of [`MutableFile`](Stream/MutableFile.md).
+Encrypt a file with a shared [EncryptionKey](Symmetric/EncryptionKey.md).
+The byte count includes the encrypted payload and authentication tag and excludes the header.
 
 ### `decrypt()`
 
-> `public static` decrypt(`$input`, `$output`, [`EncryptionKey`](Symmetric/EncryptionKey.md) `$key`): `string`
+> `decrypt($input, $output, EncryptionKey $key, ?string $aad = null): bool`
 
-Decrypt the contents of `$input` (either a string containing the path to a file, or an open file 
-handle), and store it in the file (handle?) at `$output`.
-
-Both `$input` and `$output` can be a string, a resource, or an object whose class implements `StreamInterface`.
-In the object case, `$input` must be an instance of [`ReadOnlyFile`](Stream/ReadOnlyFile.md) and `$output` must
-be an instance of [`MutableFile`](Stream/MutableFile.md).
-
-### `asymmetricDecrypt()`
-
-> `public static` asymmetricDecrypt(`$input`, `$output`, [`DecapsKey`](Asymmetric/DecapsKey.md) `$recipientSK`, [`SignaturePublicKey`](Asymmetric/SignaturePublicKey.md) `$senderPK`, `string $aad = null`): `int`
-
-Decrypt the contents of `$input` (either a string containing the path to a file, or an open file
-handle), and store it in the file (handle?) at `$output`.
-
-Both `$input` and `$output` can be a string, a resource, or an object whose class implements `StreamInterface`.
-In the object case, `$input` must be an instance of [`ReadOnlyFile`](Stream/ReadOnlyFile.md) and `$output` must
-be an instance of [`MutableFile`](Stream/MutableFile.md).
-
-The difference between `asymmetricDecrypt()` and `deseal()` is that `asymmetricDecrypt()` authenticates the sender, 
-while `unseal()` does not. (You can think of `unseal()` as anonymous public-key decryption.)
+Authenticate and decrypt a symmetric file. Returns `true` on success.
+Halite v6 accepts the symmetric file formats written by 5.2.0 and 6.0.0.
+Version 5.1.5 also wrote the 5.2.0 format.
 
 ### `asymmetricEncrypt()`
 
-> `public static` asymmetricEncrypt(`$input`, `$output`, [`EncapsKey`](Asymmetric/EncapsKey.md) `$recipientPK`, [`SignatureSecretKey`](Asymmetric/SignatureSecretKey.md) `$senderSK`, `string $aad = null`): `int`
+> `asymmetricEncrypt($input, $output, EncapsKey $recipientPK, SignatureSecretKey $senderSK, ?string $aad = null): int`
 
-Encrypt the contents of `$input` (either a string containing the path to a file, or an open file
-handle), and store it in the file (handle?) at `$output`.
+Sign with the sender's [SignatureSecretKey](Asymmetric/SignatureSecretKey.md)
+and seal to the recipient's [EncapsKey](Asymmetric/EncapsKey.md).
+The byte count includes the encrypted signature, encrypted payload and authentication tag.
 
-Both `$input` and `$output` can be a string, a resource, or an object whose class implements `StreamInterface`.
-In the object case, `$input` must be an instance of [`ReadOnlyFile`](Stream/ReadOnlyFile.md) and `$output` must
-be an instance of [`MutableFile`](Stream/MutableFile.md).
+### `asymmetricDecrypt()`
 
-The difference between `asymmetricEncrypt()` and `seal()` is that `asymmetricEncrypt()` authenticates the sender, while
-`seal()` does not. (You can think of `seal()` as anonymous public-key encryption.)
+> `asymmetricDecrypt($input, $output, DecapsKey $recipientSK, SignaturePublicKey $senderPK, ?string $aad = null): bool`
+
+Open the file with the recipient's [DecapsKey](Asymmetric/DecapsKey.md) and
+verify the signature with the sender's [SignaturePublicKey](Asymmetric/SignaturePublicKey.md)
+before writing the plaintext. Returns `true` on success.
 
 ### `seal()`
 
-> `public static` seal(`$input`, `$output`, [`EncapsKey`](Asymmetric/EncapsKey.md) `$key`): `string`
+> `seal($input, $output, EncapsKey $publicKey, ?string $aad = null): int`
 
-Seals (encrypts with a public key) the contents of `$input` (either a string containing the path to a file, or an open file 
-handle), and store it in the file (handle?) at `$output`.
-
-Both `$input` and `$output` can be a string, a resource, or an object whose class implements `StreamInterface`.
-In the object case, `$input` must be an instance of [`ReadOnlyFile`](Stream/ReadOnlyFile.md) and `$output` must
-be an instance of [`MutableFile`](Stream/MutableFile.md).
+Encrypt to the recipient's public key without authenticating a sender.
+The byte count includes the encrypted payload and authentication tag and excludes the header.
 
 ### `unseal()`
 
-> `public static` unseal(`$input`, `$output`, [`DecapsKey`](Asymmetric/DecapsKey.md) `$key`) : `string`
+> `unseal($input, $output, DecapsKey $secretKey, ?string $aad = null): bool`
 
-Unseals (decrypts with a secret key) the contents of `$input` (either a string containing the path to a file, or an open file 
-handle), and store it in the file (handle?) at `$output`.
-
-Both `$input` and `$output` can be a string, a resource, or an object whose class implements `StreamInterface`.
-In the object case, `$input` must be an instance of [`ReadOnlyFile`](Stream/ReadOnlyFile.md) and `$output` must
-be an instance of [`MutableFile`](Stream/MutableFile.md).
+Open a v6 sealed file with the recipient's secret key. Returns `true` on success.
+Use `asymmetricDecrypt()` for files created by `asymmetricEncrypt()`.
 
 ### `sign()`
 
-> `public static` sign(`$input`, [`SignatureSecretKey`](Asymmetric/SignatureSecretKey.md) `$key`, `bool $raw_binary`): `string`
+> `sign($filename, SignatureSecretKey $secretKey, string|bool $encoding = Halite::ENCODE_BASE64URLSAFE): string`
 
-Calculate a digital signature of a file.
-
-`$input` can be a string or a resource, or an instance of [`ReadOnlyFile`](Stream/ReadOnlyFile.md).
+Create a detached ML-DSA-44 signature over the file digest.
 
 ### `verify()`
 
-> `public static` verify(`$input`, [`SignaturePublicKey`](Asymmetric/SignaturePublicKey.md) `$key`, `string $signature`, `boolean $raw_binary`): `bool`
+> `verify($filename, SignaturePublicKey $publicKey, string $signature, string|bool $encoding = Halite::ENCODE_BASE64URLSAFE): bool`
 
-Verifies a digital signature of a file.
-
-`$input` can be a string or a resource, or an instance of [`ReadOnlyFile`](Stream/ReadOnlyFile.md).
+Returns `true` for a valid signature and `false` for a signature that fails
+verification. A decoded signature of the wrong length raises `InvalidSignature`.

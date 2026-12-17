@@ -2,12 +2,16 @@
 declare(strict_types=1);
 
 use ParagonIE\Halite\Alerts as CryptoException;
+use ParagonIE\Halite\Alerts\InvalidKey;
 use ParagonIE\Halite\Alerts\InvalidType;
+use ParagonIE\Halite\Asymmetric\DecapsKey;
 use ParagonIE\Halite\KeyFactory;
 use ParagonIE\Halite\Asymmetric\Crypto as Asymmetric;
 use ParagonIE\Halite\Asymmetric\EncapsKey;
 use ParagonIE\Halite\Asymmetric\SignaturePublicKey;
 use ParagonIE\Halite\Asymmetric\SignatureSecretKey;
+use ParagonIE\Halite\Symmetric\AuthenticationKey;
+use ParagonIE\Halite\Symmetric\EncryptionKey;
 use ParagonIE\Halite\Util;
 use ParagonIE\HiddenString\HiddenString;
 use PHPUnit\Framework\TestCase;
@@ -38,7 +42,7 @@ class KeyTest extends TestCase
     {
         $one = KeyFactory::generateSignatureKeyPair();
         $two = KeyFactory::generateSignatureKeyPair();
-        $this->expectException(CryptoException\InvalidKey::class);
+        $this->expectException(InvalidKey::class);
         new SignatureSecretKey(
             $one->getSecretKey()->getExpandedSecretKey(),
             new HiddenString($two->getPublicKey()->getRawKeyMaterial())
@@ -53,14 +57,14 @@ class KeyTest extends TestCase
         $offset = 5 + ParagonIE_Sodium_Compat::CRYPTO_SIGN_MLDSA44_SECRETKEYBYTES - 1;
         $body[$offset] = $body[$offset] ^ "\x01";
         $encoded = bin2hex($body . sodium_crypto_generichash($body, '', 64));
-        $this->expectException(CryptoException\InvalidKey::class);
+        $this->expectException(InvalidKey::class);
         KeyFactory::importSignatureSecretKey(new HiddenString($encoded));
     }
 
     /**
      * @throws InvalidType
      * @throws TypeError
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      * @throws CryptoException\InvalidSalt
      */
     public function testDerive()
@@ -106,7 +110,7 @@ class KeyTest extends TestCase
     /**
      * @throws InvalidType
      * @throws TypeError
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      * @throws CryptoException\InvalidSalt
      */
     public function testDeriveOldArgon2i()
@@ -142,7 +146,7 @@ class KeyTest extends TestCase
     /**
      * @throws InvalidType
      * @throws TypeError
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      * @throws CryptoException\InvalidSalt
      * @throws CryptoException\InvalidSignature
      */
@@ -182,7 +186,7 @@ class KeyTest extends TestCase
     /**
      * @throws InvalidType
      * @throws TypeError
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      * @throws CryptoException\InvalidSalt
      * @throws CryptoException\InvalidSignature
      */
@@ -225,7 +229,7 @@ class KeyTest extends TestCase
      * @throws InvalidType
      * @throws TypeError
      * @throws CryptoException\CannotPerformOperation
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      */
     public function testImport()
     {
@@ -311,7 +315,7 @@ class KeyTest extends TestCase
     /**
      * @throws TypeError
      * @throws CryptoException\CannotPerformOperation
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      */
     public function testKeyTypes()
     {
@@ -367,7 +371,7 @@ class KeyTest extends TestCase
      * @throws InvalidType
      * @throws TypeError
      * @throws CryptoException\CannotPerformOperation
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      * @throws CryptoException\InvalidSalt
      */
     public function testEncKeyStorage()
@@ -414,7 +418,7 @@ class KeyTest extends TestCase
      * @throws InvalidType
      * @throws TypeError
      * @throws CryptoException\CannotPerformOperation
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      * @throws CryptoException\InvalidSalt
      */
     public function testSignKeyStorage()
@@ -459,7 +463,7 @@ class KeyTest extends TestCase
 
     /**
      * @throws TypeError
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      * @throws CryptoException\InvalidSalt
      */
     public function testInvalidKeyLevels()
@@ -485,7 +489,7 @@ class KeyTest extends TestCase
     /**
      * @throws InvalidType
      * @throws TypeError
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      * @throws CryptoException\InvalidSalt
      */
     public function testKeyLevels()
@@ -517,7 +521,7 @@ class KeyTest extends TestCase
     /**
      * @throws InvalidType
      * @throws TypeError
-     * @throws CryptoException\InvalidKey
+     * @throws InvalidKey
      * @throws CryptoException\InvalidSalt
      */
     public function testKeyLevelsOldArgon2i()
@@ -554,40 +558,43 @@ class KeyTest extends TestCase
     public function testInvalidSizes()
     {
         try {
-            new \ParagonIE\Halite\Symmetric\AuthenticationKey(new HiddenString(''));
+            new AuthenticationKey(new HiddenString(''));
             $this->fail('Invalid key size accepted');
-        } catch (\ParagonIE\Halite\Alerts\InvalidKey $ex) {
+        } catch (InvalidKey $ex) {
             $this->assertSame('Authentication key must be CRYPTO_AUTH_KEYBYTES (32) bytes long', $ex->getMessage());
         }
         try {
-            new \ParagonIE\Halite\Symmetric\EncryptionKey(new HiddenString(''));
+            new EncryptionKey(new HiddenString(''));
             $this->fail('Invalid key size accepted');
-        } catch (\ParagonIE\Halite\Alerts\InvalidKey $ex) {
+        } catch (InvalidKey $ex) {
             $this->assertSame('Encryption key must be CRYPTO_STREAM_KEYBYTES (32) bytes long', $ex->getMessage());
         }
         try {
-            new \ParagonIE\Halite\Asymmetric\DecapsKey(new HiddenString(''));
+            new DecapsKey(new HiddenString(''));
             $this->fail('Invalid key size accepted');
-        } catch (\ParagonIE\Halite\Alerts\InvalidKey $ex) {
+        } catch (InvalidKey $ex) {
             $this->assertSame('XWing decapsulation key must be 32 bytes', $ex->getMessage());
         }
         try {
-            new \ParagonIE\Halite\Asymmetric\EncapsKey(new HiddenString(''));
+            new EncapsKey(new HiddenString(''));
             $this->fail('Invalid key size accepted');
-        } catch (\ParagonIE\Halite\Alerts\InvalidKey $ex) {
+        } catch (InvalidKey $ex) {
             $this->assertSame('XWing encapsulation key must be 1216 bytes', $ex->getMessage());
         }
         try {
-            new \ParagonIE\Halite\Asymmetric\SignatureSecretKey(new HiddenString(''));
+            new SignatureSecretKey(new HiddenString(''));
             $this->fail('Invalid key size accepted');
-        } catch (\ParagonIE\Halite\Alerts\InvalidKey $ex) {
+        } catch (InvalidKey $ex) {
             $this->assertSame('ML-DSA-44 secret container must include its public key (3872 bytes)', $ex->getMessage());
         }
         try {
-            new \ParagonIE\Halite\Asymmetric\SignaturePublicKey(new HiddenString(''));
+            new SignaturePublicKey(new HiddenString(''));
             $this->fail('Invalid key size accepted');
-        } catch (\ParagonIE\Halite\Alerts\InvalidKey $ex) {
-            $this->assertSame('Signature public key must be CRYPTO_SIGN_PUBLICKEYBYTES (1312) bytes long', $ex->getMessage());
+        } catch (InvalidKey $ex) {
+            $this->assertSame(
+                'Signature public key must be CRYPTO_SIGN_MLDSA44_PUBLICKEYBYTES (1312) bytes long',
+                $ex->getMessage()
+            );
         }
     }
 }

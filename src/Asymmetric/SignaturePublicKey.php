@@ -33,7 +33,7 @@ final class SignaturePublicKey extends PublicKey
         if (Binary::safeStrlen($keyMaterial->getString()) !== Sodium::CRYPTO_SIGN_MLDSA44_PUBLICKEYBYTES) {
             throw new InvalidKey(
                 sprintf(
-                    'Signature public key must be CRYPTO_SIGN_PUBLICKEYBYTES (%d) bytes long',
+                    'Signature public key must be CRYPTO_SIGN_MLDSA44_PUBLICKEYBYTES (%d) bytes long',
                     Sodium::CRYPTO_SIGN_MLDSA44_PUBLICKEYBYTES
                 )
             );

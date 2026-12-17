@@ -5,6 +5,10 @@
 * New version 6 ciphersuites
   * Asymmetric crypto now uses a KEM: ML-KEM-768 + X25519 (X-Wing)
   * Asymmetric signing now uses ML-DSA-44
+* Reject ciphertexts in formats older than 5.2.0. Symmetric messages and files written by 5.1.5 use the same format as 
+  5.2.0 and remain readable. This also applies to encrypted password hashes and cookies. Sealed files and asymmetric
+  messages require v6. Existing symmetric key exports can still be imported.
+* Restore the position of caller-supplied streams when file checksums, signing or verification throw an exception.
 
 ## Version 5.2.0 (2026-11-26)
 

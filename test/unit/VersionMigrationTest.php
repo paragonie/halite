@@ -22,10 +22,40 @@ use ParagonIE\Halite\{
     Symmetric\EncryptionKey,
 };
 use ParagonIE\HiddenString\HiddenString;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class VersionMigrationTest extends TestCase
 {
+    #[TestWith([3, 0])]
+    #[TestWith([4, 0])]
+    #[TestWith([5, 0])]
+    #[TestWith([5, 2])]
+    #[TestWith([6, 1])]
+    public function testRejectUnsupportedCiphertextVersions(int $major, int $minor): void
+    {
+        $key = KeyFactory::generateEncryptionKey();
+        $version = chr($major) . chr($minor);
+        try {
+            Crypto::decrypt("\x31\x42" . $version, $key, true);
+            $this->fail('Unsupported message version accepted');
+        } catch (InvalidMessage $ex) {
+            $this->assertSame('Invalid version tag', $ex->getMessage());
+        }
+
+        $input = tempnam(sys_get_temp_dir(), 'halite-input-');
+        $output = tempnam(sys_get_temp_dir(), 'halite-output-');
+        try {
+            file_put_contents($input, "\x31\x41" . $version);
+            $this->expectException(InvalidMessage::class);
+            $this->expectExceptionMessage('Invalid version tag');
+            File::decrypt($input, $output, $key);
+        } finally {
+            unlink($input);
+            unlink($output);
+        }
+    }
+
     /**
      * @throws CannotPerformOperation
      * @throws InvalidDigestLength
@@ -120,6 +150,36 @@ final class VersionMigrationTest extends TestCase
      * @throws InvalidType
      * @throws SodiumException
      */
+    public function testReadVersion520FileWithoutAAD(): void
+    {
+        $ciphertext = 'MUEFAXu9rha5ZoKGnSy0/UM6qViFuynpwe7ziTBjIblM3c6fTGNFzY0RAKA4hx6uaiRpWXR5hgTbwgSUHiym7k5z7YBICSZRMwUgzq5q/BQzQbSi/GmTzNbpSKR9xb35jGYEbijiyMNdvQ==';
+        $key = new EncryptionKey(new HiddenString(str_repeat('A', 32)));
+        $input = tempnam(sys_get_temp_dir(), 'halite-input-');
+        $output = tempnam(sys_get_temp_dir(), 'halite-plain-');
+        try {
+            file_put_contents($input, base64_decode($ciphertext, true));
+            File::decrypt($input, $output, $key);
+            $this->assertSame('migration test', file_get_contents($output));
+            $this->expectException(InvalidMessage::class);
+            $this->expectExceptionMessage('Invalid message authentication code');
+            File::decrypt($input, $output, $key, '');
+        } finally {
+            unlink($input);
+            unlink($output);
+        }
+    }
+
+    /**
+     * @throws CannotPerformOperation
+     * @throws FileAccessDenied
+     * @throws FileError
+     * @throws FileModified
+     * @throws InvalidDigestLength
+     * @throws InvalidKey
+     * @throws InvalidMessage
+     * @throws InvalidType
+     * @throws SodiumException
+     */
     public function testRejectVersion515SealedFile(): void
     {
         $input = tempnam(sys_get_temp_dir(), 'halite-sealed-');
@@ -164,18 +224,16 @@ final class VersionMigrationTest extends TestCase
      * @throws InvalidType
      * @throws SodiumException
      */
-    public function testReadVersion514Ciphertext(): void
+    public function testRejectVersion514Ciphertext(): void
     {
         // Generated independently using the v5.1.4 source tree.
         $ciphertext = 'MUIFAB4TXM4eRJIlWfxQXXmN4hwbh0qns7XtQ5YjtuZgtra_yuRS2eSKk8CHpat89x_qMk9CWDHeXwfoNib8i2YerPPngWKCM_QDzcHxq6eNZkR5ehCjV56s1mo7Nsu5XntzLOLnaXkv7cUAIRfF2htKlJhMuYD6jzn8A7OIUkfWFMPEljTuzi9h';
         $key = new EncryptionKey(
             new HiddenString(str_repeat('A', 32))
         );
-        $this->assertSame(
-            'migration test',
-            Crypto::decryptWithAD($ciphertext, $key, 'migration aad')
-                ->getString()
-        );
+        $this->expectException(InvalidMessage::class);
+        $this->expectExceptionMessage('Invalid version tag');
+        Crypto::decryptWithAD($ciphertext, $key, 'migration aad');
     }
 
     /**

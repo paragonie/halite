@@ -82,7 +82,11 @@ final class Config extends BaseConfig
      */
     public static function getConfigEncrypt(int $major, int $minor): array
     {
-        $common = [
+        // The 5.2.0 format (also written by 5.1.5) has wire version 5.1.
+        if (!in_array([$major, $minor], [[5, 1], [6, 0]], true)) {
+            throw new InvalidMessage('Invalid version tag');
+        }
+        return [
             'ENCODING' => Halite::ENCODE_BASE64URLSAFE,
             'SHORTEST_CIPHERTEXT_LENGTH' => 124,
             'NONCE_BYTES' => SODIUM_CRYPTO_STREAM_NONCEBYTES,
@@ -90,23 +94,11 @@ final class Config extends BaseConfig
             'MAC_ALGO' => 'BLAKE2b',
             'MAC_SIZE' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX,
             'HKDF_SBOX' => 'Halite|EncryptionKey',
-            'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite'
+            'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite',
+            'ENC_ALGO' => 'XChaCha20',
+            'USE_PAE' => true,
+            'HKDF_USE_INFO' => true
         ];
-        return match (true) {
-            $major === 5, $major === 6 => $common + [
-                'ENC_ALGO' => 'XChaCha20',
-                'USE_PAE' => true,
-                'HKDF_USE_INFO' => true,
-                'HALITE_5_AAD_COMPAT' => $major === 5 && $minor < 1,
-            ],
-            ($major === 3 || $major === 4) && $minor === 0 => $common + [
-                'ENC_ALGO' => 'XSalsa20',
-                'USE_PAE' => false,
-                'HKDF_USE_INFO' => false,
-                'HALITE_5_AAD_COMPAT' => false,
-            ],
-            default => throw new InvalidMessage('Invalid version tag'),
-        };
     }
     
     /**

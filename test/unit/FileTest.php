@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use ParagonIE\Halite\Asymmetric\DecapsKey;
 use ParagonIE\Halite\File;
 use ParagonIE\Halite\KeyFactory;
 use ParagonIE\Halite\Stream\{
@@ -12,6 +13,7 @@ use ParagonIE\Halite\Symmetric\EncryptionKey;
 use ParagonIE\Halite\Util;
 use ParagonIE\Halite\Alerts as CryptoException;
 use ParagonIE\HiddenString\HiddenString;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class FileTest extends TestCase
@@ -100,41 +102,47 @@ final class FileTest extends TestCase
             hash_file('sha256', __DIR__.'/tmp/paragon_avatar.a-decrypted.png')
         );
 
-        // Now with AAD:
-        $aad = 'Halite v5 test';
+        $encrypted = __DIR__.'/tmp/paragon_avatar.a-encrypted-aad.png';
+        $output = __DIR__.'/tmp/paragon_avatar.a-decrypted-aad.png';
+        $aad = 'Halite v6 test';
         File::asymmetricEncrypt(
             __DIR__.'/tmp/paragon_avatar.png',
-            __DIR__.'/tmp/paragon_avatar.a-encrypted-aad.png',
+            $encrypted,
             $bobPublic,
             $aliceSecret,
             $aad
         );
 
         try {
-            File::asymmetricDecrypt(
-                __DIR__.'/tmp/paragon_avatar.a-encrypted-aad.png',
-                __DIR__.'/tmp/paragon_avatar.a-decrypted-aad.png',
-                $bobSecret,
-                $alicePublic
-            );
-        } catch (CryptoException\HaliteAlert $ex) {
+            File::asymmetricDecrypt($encrypted, $output, $bobSecret, $alicePublic);
+            $this->fail('Decryption succeeded without the required associated data');
+        } catch (CryptoException\InvalidMessage $ex) {
             $this->assertSame(
                 'Invalid message authentication code',
                 $ex->getMessage()
             );
         }
-        File::asymmetricDecrypt(
-            __DIR__.'/tmp/paragon_avatar.a-encrypted-aad.png',
-            __DIR__.'/tmp/paragon_avatar.a-decrypted-aad.png',
-            $bobSecret,
-            $alicePublic,
-            $aad
-        );
+        file_put_contents($output, 'original');
+        try {
+            File::asymmetricDecrypt(
+                $encrypted,
+                $output,
+                $bobSecret,
+                KeyFactory::generateSignatureKeyPair()->getPublicKey(),
+                $aad
+            );
+            $this->fail('Decryption succeeded with the wrong sender');
+        } catch (CryptoException\InvalidSignature $ex) {
+            $this->assertSame('Invalid sender signature', $ex->getMessage());
+        }
+        $this->assertSame('original', file_get_contents($output));
+        File::asymmetricDecrypt($encrypted, $output, $bobSecret, $alicePublic, $aad);
+        $this->assertFileEquals(__DIR__.'/tmp/paragon_avatar.png', $output);
 
         unlink(__DIR__.'/tmp/paragon_avatar.a-encrypted.png');
         unlink(__DIR__.'/tmp/paragon_avatar.a-decrypted.png');
-        unlink(__DIR__.'/tmp/paragon_avatar.a-encrypted-aad.png');
-        unlink(__DIR__.'/tmp/paragon_avatar.a-decrypted-aad.png');
+        unlink($encrypted);
+        unlink($output);
     }
 
     /**
@@ -187,6 +195,7 @@ final class FileTest extends TestCase
      * @throws CryptoException\InvalidKey
      * @throws CryptoException\InvalidMessage
      * @throws CryptoException\InvalidType
+     * @throws SodiumException
      * @throws TypeError
      */
     public function testEncryptWithAAD()
@@ -213,7 +222,8 @@ final class FileTest extends TestCase
                 __DIR__.'/tmp/paragon_avatar.decrypted-aad.png',
                 $key
             );
-        } catch (CryptoException\HaliteAlert $ex) {
+            $this->fail('Decryption succeeded without the required associated data');
+        } catch (CryptoException\InvalidMessage $ex) {
             $this->assertSame(
                 'Invalid message authentication code',
                 $ex->getMessage()
@@ -234,25 +244,17 @@ final class FileTest extends TestCase
         unlink(__DIR__.'/tmp/paragon_avatar.decrypted-aad.png');
     }
 
-    private function withLegacyAadWarning(callable $operation): void
-    {
-        $warnings = [];
-        set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
-            if ($severity !== E_USER_WARNING || $message !== 'Please re-encrypt this to ensure it is properly bound to AAD') {
-                return false;
-            }
-            $warnings[] = $message;
-            return true;
-        });
-        try {
-            $operation();
-        } finally {
-            restore_error_handler();
-        }
-        $this->assertCount(1, $warnings);
-    }
-
-    public function testReadVersion516FilesWithAAD(): void
+    /**
+     * @throws CryptoException\CannotPerformOperation
+     * @throws CryptoException\FileAccessDenied
+     * @throws CryptoException\FileError
+     * @throws CryptoException\FileModified
+     * @throws CryptoException\InvalidDigestLength
+     * @throws CryptoException\InvalidKey
+     * @throws CryptoException\InvalidType
+     * @throws SodiumException
+     */
+    public function testRejectVersion516FilesWithAAD(): void
     {
         // Generated with the released 5.1.6 write behavior.
         $encrypted = 'MUEFAOoin30gwRdRatoHEvW2y8PccpGllMqGYFppPjLLvK4Npu/aOPoTqhkEGct7xW90YsIFn9/0N3vr2nygDFC1tLuDxNH4fvO+h9awQ7HbQviWSxRQiAsuvd9QqQ4++z8YYozGIuo7TA==';
@@ -260,13 +262,15 @@ final class FileTest extends TestCase
         $input = tempnam(sys_get_temp_dir(), 'halite-legacy-');
         $output = tempnam(sys_get_temp_dir(), 'halite-plain-');
         $key = new EncryptionKey(new HiddenString(str_repeat('A', 32)));
-        $secret = new \ParagonIE\Halite\Asymmetric\DecapsKey(new HiddenString(str_repeat('B', 32)));
+        $secret = new DecapsKey(new HiddenString(str_repeat('B', 32)));
         try {
             file_put_contents($input, base64_decode($encrypted));
-            $this->withLegacyAadWarning(static function () use ($input, $output, $key): void {
+            try {
                 File::decrypt($input, $output, $key, 'migration aad');
-            });
-            $this->assertSame('migration test', file_get_contents($output));
+                $this->fail('Legacy encrypted file accepted');
+            } catch (CryptoException\InvalidMessage $ex) {
+                $this->assertSame('Invalid version tag', $ex->getMessage());
+            }
 
             file_put_contents($input, base64_decode($sealed));
             try {
@@ -281,6 +285,17 @@ final class FileTest extends TestCase
         }
     }
 
+    /**
+     * @throws CryptoException\CannotPerformOperation
+     * @throws CryptoException\FileAccessDenied
+     * @throws CryptoException\FileError
+     * @throws CryptoException\FileModified
+     * @throws CryptoException\InvalidDigestLength
+     * @throws CryptoException\InvalidKey
+     * @throws CryptoException\InvalidMessage
+     * @throws CryptoException\InvalidType
+     * @throws SodiumException
+     */
     public function testEncryptWithAADSameLength()
     {
         // A 5.1.5 fixture verifies the corrected AAD read path.
@@ -313,6 +328,7 @@ final class FileTest extends TestCase
      * @throws CryptoException\InvalidKey
      * @throws CryptoException\InvalidMessage
      * @throws CryptoException\InvalidType
+     * @throws SodiumException
      * @throws TypeError
      */
     public function testEncryptEmpty()
@@ -404,6 +420,7 @@ final class FileTest extends TestCase
      * @throws CryptoException\InvalidDigestLength
      * @throws CryptoException\InvalidKey
      * @throws CryptoException\InvalidType
+     * @throws SodiumException
      * @throws TypeError
      */
     public function testEncryptSmallFail()
@@ -435,7 +452,7 @@ final class FileTest extends TestCase
 
         file_put_contents(
             __DIR__.'/tmp/empty.encrypted.txt',
-            "\x31\x41\x04\x00\x01"
+            "\x31\x41\x06\x00\x01"
         );
         try {
             File::decrypt(
@@ -451,7 +468,7 @@ final class FileTest extends TestCase
 
         file_put_contents(
             __DIR__.'/tmp/empty.encrypted.txt',
-            "\x31\x41\x04\x00" . \str_repeat("\x00", 87)
+            "\x31\x41\x05\x01" . \str_repeat("\x00", 87)
         );
         try {
             File::decrypt(
@@ -578,7 +595,8 @@ final class FileTest extends TestCase
                 __DIR__.'/tmp/paragon_avatar.opened-aad.png',
                 $secretkey
             );
-        } catch (CryptoException\HaliteAlert $ex) {
+            $this->fail('Decryption succeeded without the required associated data');
+        } catch (CryptoException\InvalidMessage $ex) {
             $this->assertSame(
                 'Invalid message authentication code',
                 $ex->getMessage()
@@ -647,7 +665,10 @@ final class FileTest extends TestCase
 
         unlink(__DIR__.'/tmp/paragon_avatar.sealed.png');
         unlink(__DIR__.'/tmp/paragon_avatar.opened.png');
-        $this->assertEquals($file->getHash(), (new ReadOnlyFile(__DIR__.'/tmp/paragon_avatar.png'))->getHash());
+        $this->assertEquals(
+            $file->getHash(),
+            (new ReadOnlyFile(__DIR__.'/tmp/paragon_avatar.png'))->getHash()
+        );
     }
 
     /**
@@ -752,6 +773,7 @@ final class FileTest extends TestCase
      * @throws CryptoException\InvalidDigestLength
      * @throws CryptoException\InvalidKey
      * @throws CryptoException\InvalidType
+     * @throws SodiumException
      * @throws TypeError
      */
     public function testSealSmallFail()
@@ -865,6 +887,7 @@ final class FileTest extends TestCase
      * @throws CryptoException\InvalidMessage
      * @throws CryptoException\InvalidSignature
      * @throws CryptoException\InvalidType
+     * @throws SodiumException
      * @throws TypeError
      */
     public function testSign()
@@ -895,6 +918,7 @@ final class FileTest extends TestCase
      * @throws CryptoException\InvalidMessage
      * @throws CryptoException\InvalidSignature
      * @throws CryptoException\InvalidType
+     * @throws SodiumException
      * @throws TypeError
      */
     public function testSignVarious()
@@ -931,6 +955,71 @@ final class FileTest extends TestCase
                 $signature
             )
         );
+    }
+
+    /**
+     * @throws CryptoException\CannotPerformOperation
+     * @throws CryptoException\FileAccessDenied
+     * @throws CryptoException\FileError
+     * @throws CryptoException\InvalidKey
+     * @throws CryptoException\InvalidMessage
+     * @throws CryptoException\InvalidSignature
+     * @throws CryptoException\InvalidType
+     * @throws SodiumException
+     */
+    public function testVerifyRestoresPositionOnEveryOutcome(): void
+    {
+        $file = new ReadOnlyFile(__DIR__.'/tmp/paragon_avatar.png');
+        $pair = KeyFactory::generateSignatureKeyPair();
+        $public = $pair->getPublicKey();
+        $file->reset(5);
+        try {
+            $signature = File::sign($file, $pair->getSecretKey(), true);
+            $this->assertSame(5, $file->getPos());
+            $this->assertTrue(File::verify($file, $public, $signature, true));
+            $this->assertSame(5, $file->getPos());
+            $signature[0] = $signature[0] ^ "\x01";
+            $this->assertFalse(File::verify($file, $public, $signature, true));
+            $this->assertSame(5, $file->getPos());
+            $this->expectException(CryptoException\InvalidSignature::class);
+            $this->expectExceptionMessage('Invalid file signature length');
+            File::verify($file, $public, substr($signature, 1), true);
+        } finally {
+            $this->assertSame(5, $file->getPos());
+            $file->close();
+        }
+    }
+
+    /**
+     * @throws CryptoException\CannotPerformOperation
+     * @throws CryptoException\FileAccessDenied
+     * @throws CryptoException\FileError
+     * @throws CryptoException\InvalidKey
+     * @throws CryptoException\InvalidMessage
+     * @throws CryptoException\InvalidSignature
+     * @throws CryptoException\InvalidType
+     * @throws SodiumException
+     */
+    #[TestWith(['checksum'])]
+    #[TestWith(['sign'])]
+    #[TestWith(['verify'])]
+    public function testInvalidEncodingRestoresPosition(string $operation): void
+    {
+        $file = new ReadOnlyFile(__DIR__.'/tmp/paragon_avatar.png');
+        $file->reset(5);
+        try {
+            match ($operation) {
+                'checksum' => File::checksum($file, null, 'unknown'),
+                'sign' => File::sign($file, KeyFactory::generateSignatureKeyPair()->getSecretKey(), 'unknown'),
+                'verify' => File::verify($file, KeyFactory::generateSignatureKeyPair()->getPublicKey(), '', 'unknown'),
+                default => $this->fail('Unknown file operation: ' . $operation),
+            };
+            $this->fail('Unsupported encoding accepted');
+        } catch (CryptoException\InvalidType $ex) {
+            $this->assertSame(5, $file->getPos());
+        } finally {
+            $file->close();
+        }
     }
 
     /**

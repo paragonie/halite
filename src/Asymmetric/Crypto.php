@@ -96,6 +96,7 @@ final class Crypto
      * @throws InvalidKey
      * @throws InvalidMessage
      * @throws InvalidSignature
+     * @throws InvalidType
      * @throws SodiumException
      */
     public static function decrypt(
@@ -343,6 +344,7 @@ final class Crypto
      * @throws InvalidDigestLength
      * @throws InvalidKey
      * @throws InvalidMessage
+     * @throws InvalidType
      * @throws RandomException
      * @throws SodiumException
      */
@@ -361,6 +363,7 @@ final class Crypto
      * @throws InvalidKey
      * @throws InvalidMessage
      * @throws InvalidSignature
+     * @throws InvalidType
      * @throws SodiumException
      */
     public static function verifyAndDecrypt(

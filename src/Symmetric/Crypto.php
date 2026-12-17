@@ -29,8 +29,7 @@ use function
     is_null,
     random_bytes,
     sodium_crypto_generichash,
-    sodium_crypto_stream_xchacha20_xor,
-    sodium_crypto_stream_xor;
+    sodium_crypto_stream_xchacha20_xor;
 
 /**
  * Class Crypto
@@ -129,9 +128,7 @@ final class Crypto
     /**
      * Decrypt a message using the Halite encryption protocol
      *
-     * Verifies the MAC before decryption
-     * - Halite 5+ verifies the BLAKE2b-MAC before decrypting with XChaCha20
-     * - Halite 4 and below verifies the BLAKE2b-MAC before decrypting with XSalsa20
+     * Verify the BLAKE2b MAC before decrypting with XChaCha20.
      *
      * You don't need to worry about chosen-ciphertext attacks.
      * You don't need to worry about Invisible Salamanders.
@@ -201,27 +198,12 @@ final class Crypto
         $authKey = $split[1];
 
         // Check the MAC first
-        if ($config->USE_PAE) {
-            $verified = self::verifyMAC(
-                $auth,
-                Util::PAE($version, $salt, $nonce, $additionalData, $encrypted),
-                $authKey,
-                $config
-            );
-        } else {
-            $verified = self::verifyMAC(
-            // @codeCoverageIgnoreStart
-                $auth,
-                $version .
-                    $salt .
-                    $nonce .
-                    $additionalData .
-                    $encrypted,
-                // @codeCoverageIgnoreEnd
-                $authKey,
-                $config
-            );
-        }
+        $verified = self::verifyMAC(
+            $auth,
+            Util::PAE($version, $salt, $nonce, $additionalData, $encrypted),
+            $authKey,
+            $config
+        );
 
         if (!$verified) {
             throw new InvalidMessage(
@@ -231,12 +213,7 @@ final class Crypto
         Util::memzero($salt);
         Util::memzero($authKey);
 
-        // crypto_stream_xor() can be used to encrypt and decrypt
-        if ($config->ENC_ALGO === 'XChaCha20') {
-            $plaintext = sodium_crypto_stream_xchacha20_xor($encrypted, $nonce, $encKey);
-        } else {
-            $plaintext = sodium_crypto_stream_xor($encrypted, $nonce, $encKey);
-        }
+        $plaintext = sodium_crypto_stream_xchacha20_xor($encrypted, $nonce, $encKey);
         Util::memzero($encrypted);
         Util::memzero($nonce);
         Util::memzero($encKey);
@@ -275,9 +252,7 @@ final class Crypto
     /**
      * Encrypt a message using the Halite encryption protocol
      *
-     * Encrypt then MAC.
-     * - Halite 5+ uses XChaCha20 then BLAKE2b-MAC
-     * - Halite 4 and below use XSalsa20 then BLAKE2b-MAC
+     * Encrypt with XChaCha20, then authenticate with BLAKE2b.
      *
      * You don't need to worry about chosen-ciphertext attacks.
      * You don't need to worry about Invisible Salamanders.
@@ -322,43 +297,25 @@ final class Crypto
            salt in the first place. */
         [$encKey, $authKey] = Util::splitKeys($secretKey, $salt, $config);
 
-        // Encrypt our message with the encryption key:
-
-        if ($config->ENC_ALGO === 'XChaCha20') {
-            $encrypted = sodium_crypto_stream_xchacha20_xor(
-                $plaintext->getString(),
-                $nonce,
-                $encKey
-            );
-        } else {
-            $encrypted = sodium_crypto_stream_xor(
-                $plaintext->getString(),
-                $nonce,
-                $encKey
-            );
-        }
+        $encrypted = sodium_crypto_stream_xchacha20_xor(
+            $plaintext->getString(),
+            $nonce,
+            $encKey
+        );
         Util::memzero($encKey);
 
         // Calculate an authentication tag:
-        if ($config->USE_PAE) {
-            $auth = self::calculateMAC(
-                Util::PAE(
-                    Halite::HALITE_VERSION,
-                    $salt,
-                    $nonce,
-                    $additionalData,
-                    $encrypted
-                ),
-                $authKey,
-                $config
-            );
-        } else {
-            $auth = self::calculateMAC(
-                Halite::HALITE_VERSION . $salt . $nonce . $additionalData . $encrypted,
-                $authKey,
-                $config
-            );
-        }
+        $auth = self::calculateMAC(
+            Util::PAE(
+                Halite::HALITE_VERSION,
+                $salt,
+                $nonce,
+                $additionalData,
+                $encrypted
+            ),
+            $authKey,
+            $config
+        );
         Util::memzero($authKey);
 
         $message = Halite::HALITE_VERSION . $salt . $nonce . $encrypted . $auth;

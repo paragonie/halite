@@ -103,23 +103,17 @@ final class File
     ): string {
         if ($filePath instanceof ReadOnlyFile) {
             $pos = $filePath->getPos();
-            $filePath->reset(0);
-            $checksum = self::checksumData(
-                $filePath,
-                $key,
-                $encoding
-            );
-            $filePath->reset($pos);
-            return $checksum;
+            try {
+                $filePath->reset(0);
+                return self::checksumData($filePath, $key, $encoding);
+            } finally {
+                $filePath->reset($pos);
+            }
         }
 
         $readOnly = new ReadOnlyFile($filePath);
         try {
-            return self::checksumData(
-                $readOnly,
-                $key,
-                $encoding
-            );
+            return self::checksumData($readOnly, $key, $encoding);
         } finally {
             $readOnly->close();
         }
@@ -187,6 +181,7 @@ final class File
      * @throws InvalidDigestLength
      * @throws InvalidKey
      * @throws InvalidMessage
+     * @throws InvalidSignature
      * @throws InvalidType
      * @throws SodiumException
      */
@@ -483,25 +478,19 @@ final class File
     ): string {
         if ($filename instanceof ReadOnlyFile) {
             $pos = $filename->getPos();
-            $filename->reset(0);
-            $signature = self::signData(
-                $filename,
-                $secretKey,
-                $encoding
-            );
-            $filename->reset($pos);
-            return $signature;
-        } else {
-            $readOnly = new ReadOnlyFile($filename);
             try {
-                return self::signData(
-                    $readOnly,
-                    $secretKey,
-                    $encoding
-                );
+                $filename->reset(0);
+                return self::signData($filename, $secretKey, $encoding);
             } finally {
-                $readOnly->close();
+                $filename->reset($pos);
             }
+        }
+
+        $readOnly = new ReadOnlyFile($filename);
+        try {
+            return self::signData($readOnly, $secretKey, $encoding);
+        } finally {
+            $readOnly->close();
         }
     }
 
@@ -533,27 +522,19 @@ final class File
     ): bool {
         if ($filename instanceof ReadOnlyFile) {
             $pos = $filename->getPos();
-            $filename->reset(0);
-            $verified = self::verifyData(
-                $filename,
-                $publicKey,
-                $signature,
-                $encoding
-            );
-            $filename->reset($pos);
-            return $verified;
-        } else {
-            $readOnly = new ReadOnlyFile($filename);
             try {
-                return self::verifyData(
-                    $readOnly,
-                    $publicKey,
-                    $signature,
-                    $encoding
-                );
+                $filename->reset(0);
+                return self::verifyData($filename, $publicKey, $signature, $encoding);
             } finally {
-                $readOnly->close();
+                $filename->reset($pos);
             }
+        }
+
+        $readOnly = new ReadOnlyFile($filename);
+        try {
+            return self::verifyData($readOnly, $publicKey, $signature, $encoding);
+        } finally {
+            $readOnly->close();
         }
     }
 
@@ -705,29 +686,20 @@ final class File
             (int) $config->HKDF_SALT_LEN
         );
 
-        // VERSION 2+ uses BMAC
         $mac = sodium_crypto_generichash_init($authKey, (int) $config->MAC_SIZE);
-        // Number of pieces that go into MAC (header, first nonce, salt, ciphertext) -> 4
-        if ($config->USE_PAE) {
-            // Number of pieces:
-            sodium_crypto_generichash_update($mac, pack('P', 5));
+        // Number of pieces:
+        sodium_crypto_generichash_update($mac, pack('P', 5));
 
-            // Length followed by piece:
-            sodium_crypto_generichash_update($mac, pack('P', Halite::VERSION_TAG_LEN));
-            sodium_crypto_generichash_update($mac, Halite::HALITE_VERSION_FILE);
-            sodium_crypto_generichash_update($mac, pack('P', SODIUM_CRYPTO_STREAM_NONCEBYTES));
-            sodium_crypto_generichash_update($mac, $firstNonce);
-            sodium_crypto_generichash_update($mac, pack('P', $config->HKDF_SALT_LEN));
-            sodium_crypto_generichash_update($mac, $hkdfSalt);
-            sodium_crypto_generichash_update($mac, pack('P', Binary::safeStrlen($aad)));
-            sodium_crypto_generichash_update($mac, $aad);
-            sodium_crypto_generichash_update($mac, pack('P', $input->remainingBytes()));
-        } else {
-            // Legacy version: No PAE
-            sodium_crypto_generichash_update($mac, Halite::HALITE_VERSION_FILE);
-            sodium_crypto_generichash_update($mac, $firstNonce);
-            sodium_crypto_generichash_update($mac, $hkdfSalt);
-        }
+        // Length followed by piece:
+        sodium_crypto_generichash_update($mac, pack('P', Halite::VERSION_TAG_LEN));
+        sodium_crypto_generichash_update($mac, Halite::HALITE_VERSION_FILE);
+        sodium_crypto_generichash_update($mac, pack('P', SODIUM_CRYPTO_STREAM_NONCEBYTES));
+        sodium_crypto_generichash_update($mac, $firstNonce);
+        sodium_crypto_generichash_update($mac, pack('P', $config->HKDF_SALT_LEN));
+        sodium_crypto_generichash_update($mac, $hkdfSalt);
+        sodium_crypto_generichash_update($mac, pack('P', Binary::safeStrlen($aad)));
+        sodium_crypto_generichash_update($mac, $aad);
+        sodium_crypto_generichash_update($mac, pack('P', $input->remainingBytes()));
         if (!is_string($mac)) {
             throw new CannotPerformOperation('Internal error with BLAKE2b implementation');
         }
@@ -805,44 +777,26 @@ final class File
         // Split our keys, begin the HMAC instance
         list ($encKey, $authKey) = Util::splitKeys($key, $hkdfSalt, $config);
 
-        // VERSION 2+ uses BMAC
         $mac = sodium_crypto_generichash_init($authKey, (int) $config->MAC_SIZE);
-        if ($config->USE_PAE) {
-            // Number of pieces:
-            sodium_crypto_generichash_update($mac, pack('P', is_null($aad) ? 4 : 5));
+        // Version 5.2 omitted the AAD field entirely when no AAD was supplied.
+        sodium_crypto_generichash_update($mac, pack('P', is_null($aad) ? 4 : 5));
 
-            // Length followed by piece:
-            sodium_crypto_generichash_update($mac, pack('P', Halite::VERSION_TAG_LEN));
-            sodium_crypto_generichash_update($mac, $header);
-            sodium_crypto_generichash_update($mac, pack('P', SODIUM_CRYPTO_STREAM_NONCEBYTES));
-            sodium_crypto_generichash_update($mac, $firstNonce);
-            sodium_crypto_generichash_update($mac, pack('P', $config->HKDF_SALT_LEN));
-            sodium_crypto_generichash_update($mac, $hkdfSalt);
+        // Length followed by piece:
+        sodium_crypto_generichash_update($mac, pack('P', Halite::VERSION_TAG_LEN));
+        sodium_crypto_generichash_update($mac, $header);
+        sodium_crypto_generichash_update($mac, pack('P', SODIUM_CRYPTO_STREAM_NONCEBYTES));
+        sodium_crypto_generichash_update($mac, $firstNonce);
+        sodium_crypto_generichash_update($mac, pack('P', $config->HKDF_SALT_LEN));
+        sodium_crypto_generichash_update($mac, $hkdfSalt);
 
-            if (!is_null($aad)) {
-                sodium_crypto_generichash_update($mac, pack('P', Binary::safeStrlen($aad)));
-                if ($config->HALITE_5_AAD_COMPAT) {
-                    // Legacy AAD behavior, retained for reading old files:
-                    trigger_error(
-                        'Please re-encrypt this to ensure it is properly bound to AAD',
-                        E_USER_WARNING
-                    );
-                    sodium_crypto_generichash_update($mac, pack('P', $aad));
-                } else {
-                    // correct and secure behavior:
-                    sodium_crypto_generichash_update($mac, $aad);
-                }
-            }
-            sodium_crypto_generichash_update(
-                $mac,
-                pack('P', $input->remainingBytes() - ((int) $config->MAC_SIZE))
-            );
-        } else {
-            // Legacy version: No PAE
-            sodium_crypto_generichash_update($mac, $header);
-            sodium_crypto_generichash_update($mac, $firstNonce);
-            sodium_crypto_generichash_update($mac, $hkdfSalt);
+        if (!is_null($aad)) {
+            sodium_crypto_generichash_update($mac, pack('P', Binary::safeStrlen($aad)));
+            sodium_crypto_generichash_update($mac, $aad);
         }
+        sodium_crypto_generichash_update(
+            $mac,
+            pack('P', $input->remainingBytes() - ((int) $config->MAC_SIZE))
+        );
         if (!is_string($mac)) {
             throw new CannotPerformOperation('Internal error with BLAKE2b implementation');
         }
@@ -1132,48 +1086,14 @@ final class File
      */
     protected static function getConfigEncrypt(int $major, int $minor): array
     {
-        if ($major === 6 && $minor === 0) {
-            $config = self::getConfigEncrypt(5, 1);
-            $config['USE_PAE'] = true;
-            $config['MAC_SIZE'] = 64;
-            $config['SHORTEST_CIPHERTEXT_LENGTH'] = 124;
-            return $config;
-        }
+        $config = SymmetricConfig::getConfigEncrypt($major, $minor);
+        $config['BUFFER'] = 1048576;
         if ($major === 5) {
-            return [
-                'SHORTEST_CIPHERTEXT_LENGTH' => 92,
-                'BUFFER' => 1048576,
-                'NONCE_BYTES' => SODIUM_CRYPTO_STREAM_NONCEBYTES,
-                'HALITE_5_AAD_COMPAT' => ($minor < 1),
-                'HKDF_SALT_LEN' => 32,
-                'MAC_SIZE' => 32,
-                'ENC_ALGO' => 'XChaCha20',
-                'USE_PAE' => true,
-                'HKDF_USE_INFO' => true,
-                'HKDF_SBOX' => 'Halite|EncryptionKey',
-                'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite'
-            ];
-        } elseif ($major === 4) {
-            return [
-                'SHORTEST_CIPHERTEXT_LENGTH' => 92,
-                'BUFFER' => 1048576,
-                'NONCE_BYTES' => SODIUM_CRYPTO_STREAM_NONCEBYTES,
-                'HALITE_5_AAD_COMPAT' => false,
-                'HKDF_SALT_LEN' => 32,
-                'MAC_SIZE' => 32,
-                'ENC_ALGO' => 'XSalsa20',
-                'USE_PAE' => false,
-                'HKDF_USE_INFO' => false,
-                'HKDF_SBOX' => 'Halite|EncryptionKey',
-                'HKDF_AUTH' => 'AuthenticationKeyFor_|Halite'
-            ];
+            // Version 5.2 files use a 32-byte tag, unlike messages and v6 files.
+            $config['MAC_SIZE'] = 32;
+            $config['SHORTEST_CIPHERTEXT_LENGTH'] = 92;
         }
-        // If we reach here, we've got an invalid version tag:
-        // @codeCoverageIgnoreStart
-        throw new InvalidMessage(
-            'Invalid version tag'
-        );
-        // @codeCoverageIgnoreEnd
+        return $config;
     }
 
     /**
@@ -1209,21 +1129,18 @@ final class File
             return [
                 'CHECKSUM_PUBKEY' => true,
                 'BUFFER' => 1048576,
-                'HASH_LEN' => 64,
-                'HALITE_5_AAD_COMPAT' => false
+                'HASH_LEN' => 64
             ];
         }
         if ($major === 5) {
             return [
                 'CHECKSUM_PUBKEY' => true,
-                'HALITE_5_AAD_COMPAT' => ($minor < 1),
                 'BUFFER' => 1048576,
                 'HASH_LEN' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
             ];
         } elseif ($major === 3 || $major === 4) {
             return [
                 'CHECKSUM_PUBKEY' => true,
-                'HALITE_5_AAD_COMPAT' => false,
                 'BUFFER' => 1048576,
                 'HASH_LEN' => SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
             ];
@@ -1273,19 +1190,11 @@ final class File
                     : (int) $config->BUFFER
             );
 
-            if ($config->ENC_ALGO === 'XChaCha20') {
-                $encrypted = sodium_crypto_stream_xchacha20_xor(
-                    $read,
-                    (string)$nonce,
-                    $encKey->getRawKeyMaterial()
-                );
-            } else {
-                $encrypted = sodium_crypto_stream_xor(
-                    $read,
-                    (string)$nonce,
-                    $encKey->getRawKeyMaterial()
-                );
-            }
+            $encrypted = sodium_crypto_stream_xchacha20_xor(
+                $read,
+                (string)$nonce,
+                $encKey->getRawKeyMaterial()
+            );
             sodium_crypto_generichash_update($mac, $encrypted);
             $written += $output->writeBytes($encrypted);
             sodium_increment($nonce);
@@ -1387,19 +1296,11 @@ final class File
             }
 
             // This is where the decryption actually occurs:
-            if ($config->ENC_ALGO === 'XChaCha20') {
-                $decrypted = sodium_crypto_stream_xchacha20_xor(
-                    $read,
-                    (string)$nonce,
-                    $encKey->getRawKeyMaterial()
-                );
-            } else {
-                $decrypted = sodium_crypto_stream_xor(
-                    $read,
-                    (string)$nonce,
-                    $encKey->getRawKeyMaterial()
-                );
-            }
+            $decrypted = sodium_crypto_stream_xchacha20_xor(
+                $read,
+                (string)$nonce,
+                $encKey->getRawKeyMaterial()
+            );
             $output->writeBytes($decrypted);
             sodium_increment($nonce);
         }

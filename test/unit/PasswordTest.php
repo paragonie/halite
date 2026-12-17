@@ -19,6 +19,7 @@ final class PasswordTest extends TestCase
      * @throws CryptoException\InvalidKey
      * @throws CryptoException\InvalidSignature
      * @throws CryptoException\InvalidType
+     * @throws SodiumException
      */
     public function testEncrypt()
     {
@@ -106,8 +107,9 @@ final class PasswordTest extends TestCase
 
         $passwd = new HiddenString('test' . random_bytes(32));
         try {
-            $hash = 'MUIEA';
+            $hash = 'MUIGA';
             Password::verify($passwd, $hash, $key);
+            $this->fail('Truncated password hash accepted');
         } catch (InvalidMessage $ex) {
             $this->assertSame(
                 'Encrypted password hash is way too short.',
@@ -115,8 +117,9 @@ final class PasswordTest extends TestCase
             );
         }
         try {
-            $hash = 'MUIEAPHyUoOjV7zXTOF7nPRJP5KQTw_xOge4F9ytBnm_nqz-oKQ-yjxMRhrRLdM0XoPyB==';
+            $hash = 'MUIGAPHyUoOjV7zXTOF7nPRJP5KQTw_xOge4F9ytBnm_nqz-oKQ-yjxMRhrRLdM0XoPyB==';
             Password::verify($passwd, $hash, $key);
+            $this->fail('Truncated password hash accepted');
         } catch (InvalidMessage $ex) {
             $this->assertSame(
                 'Encrypted password hash is too short.',
@@ -133,6 +136,7 @@ final class PasswordTest extends TestCase
      * @throws CryptoException\InvalidKey
      * @throws CryptoException\InvalidSignature
      * @throws CryptoException\InvalidType
+     * @throws SodiumException
      */
     public function testKeyLevels()
     {
@@ -159,6 +163,7 @@ final class PasswordTest extends TestCase
      * @throws CryptoException\InvalidKey
      * @throws CryptoException\InvalidSignature
      * @throws CryptoException\InvalidType
+     * @throws SodiumException
      */
     public function testRehash()
     {
@@ -167,17 +172,23 @@ final class PasswordTest extends TestCase
         }
         $key = new EncryptionKey(new HiddenString(str_repeat('A', 32)));
 
-        // This v4 hash can still be decrypted, but its password parameters are stale.
+        // A v4 encrypted password hash must be migrated before upgrading.
         $legacyHash = 'MUIEAM8F9xoJSz0yBWtA8_DWq0tJM7RuTYPxehbgJ-CW0e-TnJz3-TrZI1ID8gujH' .
             '5pQNzejQZEeMwaWlbIgHbpz0OUrITw5Urlv-_RxI4Ih-80uXieWfq0cOp9QqnX9uCO56OsczuPL' .
             '5nDCUcTfnG-GnfvH6FkINGBLMkWfzUzaEBNS1zJVcszqle5GEAp6rm9S-BwnCmbKgdigq2rw-Lu' .
             'N_lfcC4Gijx88EwW4D7L7B3r4zyVh4eFjsaU6Djqv5XIxKvH1gJPUToE_Hukd-5dV4wOI9PKtUL' .
             'ZG0w==';
-        $this->assertTrue(Password::needsRehash($legacyHash, $key));
         try {
-            $legacyHash = 'MUIEAPHyUoOjV7zXTOF7nPRJP5KQTw_xOge4F9ytBnm_nqz-oKQ-yjxMRhrRLdM0X' .
-                'oPyB==';
             Password::needsRehash($legacyHash, $key);
+            $this->fail('Version 4 password hash accepted');
+        } catch (InvalidMessage $ex) {
+            $this->assertSame('Invalid version tag', $ex->getMessage());
+        }
+        try {
+            $invalidHash = 'MUIGAPHyUoOjV7zXTOF7nPRJP5KQTw_xOge4F9ytBnm_nqz-oKQ-yjxMRhrRLdM0X' .
+                'oPyB==';
+            Password::needsRehash($invalidHash, $key);
+            $this->fail('Invalid password hash accepted');
         } catch (InvalidMessage $ex) {
             $this->assertSame(
                 'Encrypted password hash is too short.',
@@ -185,8 +196,9 @@ final class PasswordTest extends TestCase
             );
         }
         try {
-            $legacyHash = 'MUIFAPH';
-            Password::needsRehash($legacyHash, $key);
+            $invalidHash = 'MUIGAPH';
+            Password::needsRehash($invalidHash, $key);
+            $this->fail('Invalid password hash accepted');
         } catch (InvalidMessage $ex) {
             $this->assertSame(
                 'Encrypted password hash is way too short.',
@@ -195,12 +207,13 @@ final class PasswordTest extends TestCase
         }
 
         try {
-            $legacyHash = 'MUIFAM8F9xoJSz0yBWtA8_DWq0tJM7RuTYPxehbgJ-CW0e-TnJz3-TrZI1ID8gujH' .
+            $invalidHash = 'MUIGAM8F9xoJSz0yBWtA8_DWq0tJM7RuTYPxehbgJ-CW0e-TnJz3-TrZI1ID8gujH' .
                 '5pQNzejQZEeMwaWlbIgHbpz0OUrITw5Urlv-_RxI4Ih-80uXieWfq0cOp9QqnX9uCO56OsczuPL' .
                 '5nDCUcTfnG-GnfvH6FkINGBLMkWfzUzaEBNS1zJVcszqle5GEAp6rm9S-BwnCmbKgdigq2rw-Lu' .
                 'N_lfcC4Gijx88EwW4D7L7B3r4zyVh4eFjsaU6Djqv5XIxKvH1gJPUToE_Hukd-5dV4wOI9PKtUL' .
                 'ZG0w==';
-            Password::needsRehash($legacyHash, $key);
+            Password::needsRehash($invalidHash, $key);
+            $this->fail('Invalid password hash accepted');
         } catch (InvalidMessage $ex) {
             $this->assertSame(
                 'Invalid message authentication code',

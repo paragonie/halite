@@ -286,7 +286,6 @@ final class File
                 unlink($temporary);
             }
         }
-        return false;
     }
 
     /**

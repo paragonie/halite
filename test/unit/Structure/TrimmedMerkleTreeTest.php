@@ -6,10 +6,29 @@ use ParagonIE\Halite\Structure\{
     Node,
     TrimmedMerkleTree
 };
+use ParagonIE\Halite\Alerts\CannotPerformOperation;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class TrimmedMerkleTreeTest extends TestCase
 {
+
+    /**
+     * @throws CannotPerformOperation
+     * @throws SodiumException
+     */
+    #[TestWith([3, '109af33752e078bd67b7bbc68b1287c2cffb0cdc13d442f0f9e90161002ccb40'])]
+    #[TestWith([6, 'b9212ad5493b991f2dddd4f6a65c89344e020c58a1a1785bd0900576e1a71793'])]
+    #[TestWith([7, '118a657eb10d84ea160a98aae710767475eaa64a291f4ad34d17741ec2c15e7d'])]
+    #[TestWith([9, '7dc45d4af8f6de6f9ab5332fca48a0a8a4226a8e55a4243e463bfee993de0511'])]
+    public function testPromoteUnpairedNodes(int $count, string $expected): void
+    {
+        $nodes = [];
+        for ($i = 0; $i < $count; ++$i) {
+            $nodes[] = new Node(chr(97 + $i));
+        }
+        $this->assertSame($expected, (new TrimmedMerkleTree(...$nodes))->getRoot());
+    }
 
     public function testExpectedBehavior()
     {
@@ -21,7 +40,7 @@ final class TrimmedMerkleTreeTest extends TestCase
             new Node('e')
         );
         $this->assertSame(
-            '8dc7ee23d6b29df641ac78a8c56bb2e0379015eeb06e1a01feb8bb617d6272f6',
+            'f787c92259c4eacec8128ef3fbcef28b712abc1d6fb4733bab6e00da152b6bfa',
             $treeA->getRoot()
         );
         $treeB = new TrimmedMerkleTree(
@@ -79,12 +98,12 @@ final class TrimmedMerkleTreeTest extends TestCase
             new Node('e')
         );
         $this->assertSame(
-            '8dc7ee23d6b29df641ac78a8c56bb2e0379015eeb06e1a01feb8bb617d6272f6',
+            'f787c92259c4eacec8128ef3fbcef28b712abc1d6fb4733bab6e00da152b6bfa',
             $treeA->getRoot()
         );
         $treeA->setHashSize(SODIUM_CRYPTO_GENERICHASH_BYTES_MAX);
         $this->assertSame(
-            'd25cb4ca1eb8bbf882376a3d66a33c91c7005386b8312979a003110323495e9c6e91701837d59dc798b84eed8cfa59a4763b61c54bbe2c502b9386da88c938e1',
+            'e13f9abda94b01cc4d4789c8f5ddfdf77813b3397de6d60ffd4ac508be7b4404834cb306e7dda087f91be4998d1e5856a8dc082ba05e1460cd313a802d3271a7',
             $treeA->getRoot()
         );
     }
@@ -99,12 +118,12 @@ final class TrimmedMerkleTreeTest extends TestCase
             new Node('e')
         );
         $this->assertSame(
-            '8dc7ee23d6b29df641ac78a8c56bb2e0379015eeb06e1a01feb8bb617d6272f6',
+            'f787c92259c4eacec8128ef3fbcef28b712abc1d6fb4733bab6e00da152b6bfa',
             $treeA->getRoot()
         );
         $treeA->setPersonalizationString('Halite unit test framework');
         $this->assertSame(
-            'ae2e4caf8f7da8ed84fb22157870e31fee0646f4757dcf1c01367817500a205d',
+            'ab22c58f9e82fdfa01bee98220429b3eed089d0e8b190a3db9801d84b7f90cbf',
             $treeA->getRoot()
         );
     }

@@ -40,7 +40,6 @@ use function
     file_get_contents,
     file_put_contents,
     hash_equals,
-    is_int,
     is_readable,
     random_bytes,
     sodium_crypto_generichash,
@@ -852,7 +851,11 @@ final class KeyFactory
      */
     public static function save(Key|KeyPair $key, string $filename = ''): bool
     {
-        return is_int(file_put_contents($filename, self::export($key)->getString()));
+        if ($filename === '') {
+            return false;
+        }
+        $encoded = self::export($key)->getString();
+        return file_put_contents($filename, $encoded) === strlen($encoded);
     }
     
     /**
@@ -911,10 +914,11 @@ final class KeyFactory
             "\x31\x40\x03\x00",
             "\x31\x40\x04\x00",
             "\x31\x40\x05\x00",
-            "\x31\x40\x05\x01",
-            "\x31\x40\x06\x00"
+            "\x31\x40\x05\x01"
         ];
-        if (($expectedType === 1 || $expectedType === 2) &&
+
+        // Legacy exports have no role tag. Only raw reads and symmetric importers can use them:
+        if (($expectedType === null || $expectedType === 1 || $expectedType === 2) &&
             in_array($version, $validHeaders, true) &&
             strlen($body) === 36) {
             return substr($body, 4);

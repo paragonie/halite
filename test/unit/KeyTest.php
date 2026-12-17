@@ -368,14 +368,15 @@ class KeyTest extends TestCase
     }
 
     /**
-     * @throws InvalidType
-     * @throws TypeError
      * @throws CryptoException\CannotPerformOperation
-     * @throws InvalidKey
      * @throws CryptoException\InvalidSalt
+     * @throws InvalidKey
+     * @throws InvalidType
+     * @throws SodiumException
      */
     public function testEncKeyStorage()
     {
+        $this->assertFalse(KeyFactory::save(KeyFactory::generateEncryptionKey(), ''));
         if (!\extension_loaded('sodium')) {
             $this->markTestSkipped('Libsodium not installed');
         }

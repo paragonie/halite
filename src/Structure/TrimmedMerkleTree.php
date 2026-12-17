@@ -70,9 +70,9 @@ class TrimmedMerkleTree extends MerkleTree
             $tmp = [];
             $j = 0;
             for ($i = 0; $i < $size; $i += 2) {
-                if (empty($hash[$i + 1])) {
+                if ($i + 1 === $size) {
                     $tmp[$j] = $hash[$i];
-                } elseif(!empty($hash[$i])) {
+                } else {
                     $tmp[$j] = Util::raw_hash(
                         self::MERKLE_BRANCH .
                         $this->personalization .
@@ -84,7 +84,7 @@ class TrimmedMerkleTree extends MerkleTree
                 ++$j;
             }
             $hash = $tmp;
-            $size >>= 1;
+            $size = count($hash);
         } while ($size > 1);
 
         // We should only have one value left:

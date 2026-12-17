@@ -2,11 +2,6 @@
 declare(strict_types=1);
 namespace ParagonIE\Halite;
 
-use ParagonIE\ConstantTime\{
-    Base64UrlSafe,
-    Binary,
-    Hex
-};
 use ParagonIE\Halite\Alerts\{
     CannotPerformOperation,
     InvalidDigestLength,
@@ -15,7 +10,6 @@ use ParagonIE\Halite\Alerts\{
     InvalidType
 };
 use ParagonIE\Halite\Symmetric\{
-    Config as SymmetricConfig,
     Crypto,
     EncryptionKey
 };
@@ -23,7 +17,6 @@ use ParagonIE\HiddenString\HiddenString;
 use SodiumException;
 use TypeError;
 use function
-    hash_equals,
     is_string,
     json_decode,
     json_encode,
@@ -44,8 +37,6 @@ use function
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://www.mozilla.org/en-US/MPL/2.0/.
- *
- * @codeCoverageIgnore
  */
 final class Cookie 
 {
@@ -97,50 +88,13 @@ final class Cookie
             /** @var string|array|int|float|bool $stored */
             $stored = $_COOKIE[$name];
             if (!is_string($stored)) {
-                throw new InvalidType('Cookie value is not a string');
+                return null;
             }
-            $config = self::getConfig($stored);
-            $encoding = $config->ENCODING;
-            $decrypted = Crypto::decrypt(
-                $stored,
-                $this->key,
-                $encoding
-            );
+            $decrypted = Crypto::decrypt($stored, $this->key);
             return json_decode($decrypted->getString(), true);
         } catch (InvalidMessage $e) {
             return null;
         }
-    }
-
-    /**
-     * Get the configuration for this version of halite
-     *
-     * @param string $stored   A stored password hash
-     * @return SymmetricConfig
-     *
-     * @throws InvalidMessage
-     * @throws TypeError
-     */
-    protected static function getConfig(string $stored): SymmetricConfig
-    {
-        $length = Binary::safeStrlen($stored);
-        // This doesn't even have a header.
-        if ($length < 8) {
-            throw new InvalidMessage(
-                'Encrypted password hash is way too short.'
-            );
-        }
-        $storedHeader = Binary::safeSubstr($stored, 0, 5);
-        $acceptable = [Halite::VERSION_PREFIX, 'MUIFA', Halite::VERSION_OLD_PREFIX];
-        if (in_array($storedHeader, $acceptable, true)) {
-            $decoded = Base64UrlSafe::decode($stored);
-            return SymmetricConfig::getConfig(
-                $decoded,
-                'encrypt'
-            );
-        }
-        $v = Hex::decode(Binary::safeSubstr($stored, 0, 8));
-        return SymmetricConfig::getConfig($v, 'encrypt');
     }
 
     /**
@@ -155,7 +109,7 @@ final class Cookie
      * @param bool $httpOnly (defaults to TRUE)
      * @param string $sameSite (defaults to ''; PHP >= 7.3.0)
      *
-     * @return bool
+     * @return bool False if JSON encoding or setting the cookie fails.
      *
      * @throws InvalidDigestLength
      * @throws CannotPerformOperation
@@ -171,20 +125,19 @@ final class Cookie
         #[\SensitiveParameter]
         string $name,
         #[\SensitiveParameter]
-        $value,
-        int $expire = 0,
+        mixed  $value,
+        int    $expire = 0,
         string $path = '/',
         string $domain = '',
-        bool $secure = true,
-        bool $httpOnly = true,
+        bool   $secure = true,
+        bool   $httpOnly = true,
         string $sameSite = ''
     ): bool {
-        $val = Crypto::encrypt(
-            new HiddenString(
-                (string) json_encode($value)
-            ),
-            $this->key
-        );
+        $json = json_encode($value);
+        if ($json === false) {
+            return false;
+        }
+        $val = Crypto::encrypt(new HiddenString($json), $this->key);
         $options = [
             'expires' => (int) $expire,
             'path' => (string) $path,

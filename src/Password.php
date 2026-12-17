@@ -4,8 +4,7 @@ namespace ParagonIE\Halite;
 
 use ParagonIE\ConstantTime\{
     Base64UrlSafe,
-    Binary,
-    Hex
+    Binary
 };
 use ParagonIE\Halite\Alerts\{
     CannotPerformOperation,
@@ -173,22 +172,12 @@ final class Password
                 'Encrypted password hash is way too short.'
             );
         }
-        $prefix = Binary::safeSubstr($stored, 0, 5);
-        if (
-            hash_equals($prefix, Halite::VERSION_PREFIX)
-                ||
-            hash_equals($prefix, 'MUIFA')
-                ||
-            hash_equals($prefix, Halite::VERSION_OLD_PREFIX)
-        ) {
+        try {
             $decoded = Base64UrlSafe::decode($stored);
-            return SymmetricConfig::getConfig($decoded, 'encrypt');
+        } catch (\RangeException $ex) {
+            throw new InvalidMessage('Invalid character encoding', 0, $ex);
         }
-
-        // @codeCoverageIgnoreStart
-        $v = Hex::decode(Binary::safeSubstr($stored, 0, 8));
-        return SymmetricConfig::getConfig($v, 'encrypt');
-        // @codeCoverageIgnoreEnd
+        return SymmetricConfig::getConfig($decoded, 'encrypt');
     }
 
     /**

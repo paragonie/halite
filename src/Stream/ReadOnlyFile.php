@@ -16,7 +16,7 @@ use SodiumException;
 use TypeError;
 use const
     SEEK_SET,
-    SODIUM_CRYPTO_GENERICHASH_BYTES_MAX;
+    SODIUM_CRYPTO_GENERICHASH_BYTES;
 use function
     clearstatcache,
     fclose,
@@ -60,7 +60,6 @@ class ReadOnlyFile implements StreamInterface
      */
     private $fp;
 
-    private string $hash = '';
     private int $pos = 0;
     private string $hashKey;
     private array $stat = [];
@@ -120,7 +119,6 @@ class ReadOnlyFile implements StreamInterface
             ? $key->getRawKeyMaterial()
             : '';
         // @codeCoverageIgnoreEnd
-        $this->hash = $this->getHash();
     }
 
     /**
@@ -157,34 +155,28 @@ class ReadOnlyFile implements StreamInterface
      */
     public function getHash(): string
     {
-        if ($this->hash) {
-            $this->toctouTest();
-            return $this->hash;
+        $this->toctouTest();
+        $position = $this->pos;
+        if (fseek($this->fp, 0, SEEK_SET) !== 0) {
+            throw new FileError('Could not rewind file');
         }
-        $init = $this->pos;
-        fseek($this->fp, 0, SEEK_SET);
-
-        // Create a hash context:
-        $h = sodium_crypto_generichash_init(
-            $this->hashKey,
-            SODIUM_CRYPTO_GENERICHASH_BYTES_MAX
-        );
-        for ($i = 0; $i < $this->stat['size']; $i += self::CHUNK) {
-            if (($i + self::CHUNK) > $this->stat['size']) {
-                $c = fread($this->fp, ((int) $this->stat['size'] - $i));
-            } else {
-                $c = fread($this->fp, self::CHUNK);
+        try {
+            $h = sodium_crypto_generichash_init($this->hashKey, SODIUM_CRYPTO_GENERICHASH_BYTES);
+            $remaining = (int) $this->stat['size'];
+            while ($remaining > 0) {
+                $chunk = fread($this->fp, min(self::CHUNK, $remaining));
+                if ($chunk === false || $chunk === '') {
+                    throw new FileError('Could not read file');
+                }
+                sodium_crypto_generichash_update($h, $chunk);
+                $remaining -= Binary::safeStrlen($chunk);
             }
-            if (!is_string($c)) {
-                // @codeCoverageIgnoreStart
-                throw new FileError('Could not read file');
-                // @codeCoverageIgnoreEnd
+            return sodium_crypto_generichash_final($h, SODIUM_CRYPTO_GENERICHASH_BYTES);
+        } finally {
+            if (ftell($this->fp) !== $position && fseek($this->fp, $position, SEEK_SET) !== 0) {
+                throw new FileError('Could not restore file position');
             }
-            sodium_crypto_generichash_update($h, $c);
         }
-        // Reset the file pointer's internal cursor to where it was:
-        fseek($this->fp, $init, SEEK_SET);
-        return sodium_crypto_generichash_final($h);
     }
 
     /**
@@ -258,7 +250,7 @@ class ReadOnlyFile implements StreamInterface
             }
             // @codeCoverageIgnoreEnd
             $read = fread($this->fp, $remaining);
-            if (!is_string($read)) {
+            if ($read === false || $read === '') {
                 // @codeCoverageIgnoreStart
                 throw new FileAccessDenied(
                     'Could not read from the file'
@@ -280,11 +272,7 @@ class ReadOnlyFile implements StreamInterface
      */
     public function remainingBytes(): int
     {
-        return (int) (
-            PHP_INT_MAX & (
-                (int) $this->stat['size'] - $this->pos
-            )
-        );
+        return max(0, (int) $this->stat['size'] - $this->pos);
     }
 
     /**
@@ -298,8 +286,8 @@ class ReadOnlyFile implements StreamInterface
      */
     public function reset(int $position = 0): bool
     {
-        $this->pos = $position;
-        if (fseek($this->fp, $position, SEEK_SET) === 0) {
+        if ($position >= 0 && fseek($this->fp, $position, SEEK_SET) === 0) {
+            $this->pos = $position;
             return true;
         }
         // @codeCoverageIgnoreStart
@@ -310,9 +298,7 @@ class ReadOnlyFile implements StreamInterface
     }
 
     /**
-     * Run-time test to prevent TOCTOU attacks (race conditions) through
-     * verifying that the hash matches and the current cursor position/file
-     * size matches their values when the file was first opened.
+     * Check that the stream position and size have not changed externally.
      *
      * @return void
      *

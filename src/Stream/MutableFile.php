@@ -218,7 +218,7 @@ class MutableFile implements StreamInterface
             }
             $bufSize = min($remaining, self::CHUNK);
             $read = fread($this->fp, $bufSize);
-            if (!is_string($read)) {
+            if ($read === false || $read === '') {
                 // @codeCoverageIgnoreStart
                 throw new FileAccessDenied(
                     'Could not read from the file'
@@ -240,15 +240,7 @@ class MutableFile implements StreamInterface
      */
     public function remainingBytes(): int
     {
-        /** @var array $stat */
-        $stat = fstat($this->fp);
-        /** @var int $pos */
-        $pos = ftell($this->fp);
-        return (int) (
-            PHP_INT_MAX & (
-                (int) $stat['size'] - $pos
-            )
-        );
+        return max(0, $this->getSize() - $this->getPos());
     }
     
     /**
@@ -263,8 +255,8 @@ class MutableFile implements StreamInterface
      */
     public function reset(int $position = 0): bool
     {
-        $this->pos = $position;
-        if (fseek($this->fp, $position, SEEK_SET) === 0) {
+        if ($position >= 0 && fseek($this->fp, $position, SEEK_SET) === 0) {
+            $this->pos = $position;
             return true;
         }
         throw new CannotPerformOperation(
@@ -303,7 +295,7 @@ class MutableFile implements StreamInterface
             }
             // @codeCoverageIgnoreEnd
             $written = fwrite($this->fp, $buf, $remaining);
-            if ($written === false) {
+            if ($written === false || $written === 0) {
                 // @codeCoverageIgnoreStart
                 throw new FileAccessDenied(
                     'Could not write to the file'

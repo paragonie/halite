@@ -237,6 +237,18 @@ final class VersionMigrationTest extends TestCase
     }
 
     /**
+     * @throws CannotPerformOperation
+     * @throws InvalidKey
+     * @throws SodiumException
+     */
+    public function testRejectWrongExportRole(): void
+    {
+        $key = KeyFactory::generateEncryptionKey();
+        $this->expectException(InvalidKey::class);
+        KeyFactory::importAuthenticationKey(KeyFactory::export($key));
+    }
+
+    /**
      * @throws InvalidKey
      * @throws SodiumException
      */
@@ -246,6 +258,9 @@ final class VersionMigrationTest extends TestCase
         foreach (["\x31\x40\x05\x00", "\x31\x40\x05\x01"] as $header) {
             $data = $header . $keyMaterial;
             $encoded = Hex::encode($data . sodium_crypto_generichash($data, '', 64));
+            $this->assertSame($keyMaterial, KeyFactory::getKeyDataFromString(Hex::decode($encoded)));
+            $auth = KeyFactory::importAuthenticationKey(new HiddenString($encoded));
+            $this->assertSame($keyMaterial, $auth->getRawKeyMaterial());
             $key = KeyFactory::importEncryptionKey(new HiddenString($encoded));
             $this->assertSame($keyMaterial, $key->getRawKeyMaterial());
         }

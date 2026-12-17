@@ -158,9 +158,7 @@ final class Util
         }
         // "If [salt] not provided, is set to a string of HashLen zeroes."
         if (empty($salt)) {
-            // @codeCoverageIgnoreStart
-            $salt = str_repeat("\x00", SODIUM_CRYPTO_GENERICHASH_KEYBYTES);
-            // @codeCoverageIgnoreEnd
+            $salt = self::defaultExtractSalt();
         }
 
         // HKDF-Extract:
@@ -194,6 +192,18 @@ final class Util
         }
         // ORM = first L octets of T
         return Binary::safeSubstr($t, 0, $length);
+    }
+
+    /**
+     * Public extract salt for Halite's HKDF variant (RFC 5869 section 2.2).
+     * The caller supplies secret key material separately.
+     *
+     * @psalm-taint-escape hardcoded_secret
+     * @psalm-suppress UnusedMethod Psalm 7.43 misses the calls in hkdfBlake2b() and splitKeys().
+     */
+    private static function defaultExtractSalt(): string
+    {
+        return str_repeat("\x00", SODIUM_CRYPTO_GENERICHASH_KEYBYTES);
     }
 
     /**
@@ -363,7 +373,7 @@ final class Util
         if ($config->HKDF_USE_INFO) {
             $prk = self::raw_keyed_hash(
                 $binary,
-                str_repeat("\x00", SODIUM_CRYPTO_GENERICHASH_KEYBYTES)
+                self::defaultExtractSalt()
             );
             $return = [
                 self::raw_keyed_hash(((string) $config->HKDF_SBOX) . $salt . "\x01", $prk),

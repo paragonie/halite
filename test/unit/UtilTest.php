@@ -118,8 +118,8 @@ final class UtilTest extends TestCase
      * Test our HKDF-esque construct built atop BLAKE2b
      *
      * @throws CannotPerformOperation
-     * @throws TypeError
      * @throws InvalidDigestLength
+     * @throws SodiumException
      */
     public function testBlake2bKDF()
     {
@@ -128,6 +128,10 @@ final class UtilTest extends TestCase
         $info = 'TESTING HKDF-BLAKE2B';
         $salt = str_repeat("\x80", 32);
         
+        $this->assertSame(
+            Util::hkdfBlake2b($ikm, $len, $info, str_repeat("\x00", 32)),
+            Util::hkdfBlake2b($ikm, $len, $info)
+        );
         $test = Util::hkdfBlake2b($ikm, $len, $info, $salt);
         $this->assertSame(
             $test,

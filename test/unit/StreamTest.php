@@ -5,7 +5,8 @@ use ParagonIE\ConstantTime\Binary;
 use ParagonIE\Halite\Alerts as CryptoException;
 use ParagonIE\Halite\Stream\{
     MutableFile,
-    ReadOnlyFile
+    ReadOnlyFile,
+    WeakReadOnlyFile
 };
 use PHPUnit\Framework\TestCase;
 
@@ -34,6 +35,7 @@ final class StreamTest extends TestCase
             $fileTwo->getHash()
         );
         $this->assertSame(65537, $fileOne->getSize());
+        $this->assertSame(sodium_crypto_generichash($buf), $fileOne->getHash());
 
         fclose($fp);
     }
@@ -211,6 +213,57 @@ final class StreamTest extends TestCase
         }
     }
 
+
+    /**
+     * @throws CryptoException\CannotPerformOperation
+     * @throws CryptoException\FileAccessDenied
+     * @throws CryptoException\FileError
+     * @throws CryptoException\FileModified
+     * @throws CryptoException\InvalidType
+     * @throws SodiumException
+     */
+    public function testHashReflectsCurrentContentsAndRestoresCursor(): void
+    {
+        $fp = tmpfile();
+        try {
+            fwrite($fp, 'first');
+            fseek($fp, 2);
+            $stream = new WeakReadOnlyFile($fp);
+            $before = $stream->getHash();
+            $this->assertSame(2, ftell($fp));
+            rewind($fp);
+            fwrite($fp, 'other');
+            fseek($fp, 2);
+            $this->assertNotSame($before, $stream->getHash());
+            $this->assertSame('her', $stream->readBytes(3));
+        } finally {
+            fclose($fp);
+        }
+    }
+
+    public function testStreamSeekBoundaries(): void
+    {
+        $fp = tmpfile();
+        try {
+            fwrite($fp, 'abc');
+            foreach ([MutableFile::class, WeakReadOnlyFile::class] as $class) {
+                rewind($fp);
+                $stream = new $class($fp);
+                $stream->reset(1);
+                try {
+                    $stream->reset(-1);
+                    $this->fail('Negative offset accepted');
+                } catch (CryptoException\CannotPerformOperation) {
+                    $this->assertSame(1, $stream->getPos());
+                    $this->assertSame('bc', $stream->readBytes(2));
+                }
+                $stream->reset(4);
+                $this->assertSame(0, $stream->remainingBytes());
+            }
+        } finally {
+            fclose($fp);
+        }
+    }
 
     public function testMutableFileResource()
     {

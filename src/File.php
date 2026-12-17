@@ -25,6 +25,7 @@ use ParagonIE\Halite\{
     Symmetric\Config as SymmetricConfig,
     Symmetric\EncryptionKey
 };
+use Closure;
 use ParagonIE\ConstantTime\Binary;
 use ParagonIE\HiddenString\HiddenString;
 use Exception;
@@ -194,7 +195,7 @@ final class File
     ): bool {
         $temporary = self::temporaryFile();
         try {
-            self::unseal($input, $temporary, $recipientSK, $aad);
+            self::unseal($input, new MutableFile($temporary), $recipientSK, $aad);
             $readOnly = new ReadOnlyFile($temporary);
             if ($readOnly->remainingBytes() < Sodium::CRYPTO_SIGN_MLDSA44_BYTES) {
                 throw new InvalidSignature('Missing file signature');
@@ -214,16 +215,14 @@ final class File
                 throw new InvalidSignature('Invalid sender signature');
             }
             $readOnly->reset(Sodium::CRYPTO_SIGN_MLDSA44_BYTES);
-            $mutable = $output instanceof MutableFile ? $output : new MutableFile($output);
-            while ($readOnly->getPos() < $readOnly->getSize()) {
-                min(1048576, $readOnly->remainingBytes())
-                    |> $readOnly->readBytes(...)
-                    |> $mutable->writeBytes(...);
-            }
-            return true;
+            return self::writePlaintext($output, static function (MutableFile $mutable) use ($readOnly): bool {
+                while ($readOnly->getPos() < $readOnly->getSize()) {
+                    $mutable->writeBytes($readOnly->readBytes(min(1048576, $readOnly->remainingBytes())));
+                }
+                return true;
+            });
         } finally {
             if (isset($readOnly)) { $readOnly->close(); }
-            if (isset($mutable)) { $mutable->close(); }
             unlink($temporary);
         }
     }
@@ -231,17 +230,63 @@ final class File
     /**
      * @throws CannotPerformOperation
      */
-    private static function temporaryFile(): string
+    private static function temporaryFile(?string $directory = null): string
     {
-        $path = tempnam(sys_get_temp_dir(), 'halite-v6-');
+        $path = tempnam($directory ?? sys_get_temp_dir(), 'halite-v6-');
         if ($path === false) {
             throw new CannotPerformOperation('Cannot create temporary file');
         }
-        if (!chmod($path, 0600)) {
+        // tempnam() can fall back to the system directory. Replacement must stay on one filesystem.
+        if (($directory !== null && realpath(dirname($path)) !== $directory) || !chmod($path, 0600)) {
             unlink($path);
             throw new CannotPerformOperation('Cannot secure temporary file');
         }
         return $path;
+    }
+
+    /**
+     * Keep a path untouched until all authentication and writing have succeeded.
+     * A caller-supplied stream has already been opened and cannot be replaced.
+     *
+     * @throws CannotPerformOperation
+     * @throws FileAccessDenied
+     * @throws InvalidType
+     */
+    private static function writePlaintext(string|MutableFile $output, Closure $write): bool
+    {
+        if ($output instanceof MutableFile) {
+            try {
+                return $write($output);
+            } finally {
+                $output->close();
+            }
+        }
+        $directory = realpath(dirname($output));
+        if ($directory === false || !is_dir($directory) || !is_writable($directory) || is_link($output) ||
+            (file_exists($output) && (!is_file($output) || !is_writable($output)))) {
+            throw new FileAccessDenied('Cannot replace output file');
+        }
+        $temporary = self::temporaryFile($directory);
+        try {
+            $mutable = new MutableFile($temporary);
+            try {
+                if (!$write($mutable)) {
+                    return false;
+                }
+            } finally {
+                $mutable->close();
+            }
+            if (!@rename($temporary, $output)) {
+                throw new FileAccessDenied('Cannot replace output file');
+            }
+            unset($temporary);
+            return true;
+        } finally {
+            if (isset($temporary)) {
+                unlink($temporary);
+            }
+        }
+        return false;
     }
 
     /**
@@ -321,30 +366,14 @@ final class File
         EncryptionKey $key,
         ?string $aad = null
     ): bool {
+        $readOnly = $input instanceof ReadOnlyFile ? $input : new ReadOnlyFile($input);
         try {
-            if ($input instanceof ReadOnlyFile) {
-                $readOnly = $input;
-            } else {
-                $readOnly = new ReadOnlyFile($input);
-            }
-            if ($output instanceof MutableFile) {
-                $mutable = $output;
-            } else {
-                $mutable = new MutableFile($output);
-            }
-            return self::decryptData(
-                $readOnly,
-                $mutable,
-                $key,
-                $aad
+            return self::writePlaintext(
+                $output,
+                static fn(MutableFile $mutable): bool => self::decryptData($readOnly, $mutable, $key, $aad)
             );
         } finally {
-            if (isset($readOnly)) {
-                $readOnly->close();
-            }
-            if (isset($mutable)) {
-                $mutable->close();
-            }
+            $readOnly->close();
         }
     }
 
@@ -427,30 +456,15 @@ final class File
         DecapsKey $secretKey,
         ?string $aad = null
     ): bool {
+        $readOnly = $input instanceof ReadOnlyFile ? $input : new ReadOnlyFile($input);
         try {
-            if ($input instanceof ReadOnlyFile) {
-                $readOnly = $input;
-            } else {
-                $readOnly = new ReadOnlyFile($input);
-            }
-            if ($output instanceof MutableFile) {
-                $mutable = $output;
-            } else {
-                $mutable = new MutableFile($output);
-            }
-            return self::unsealData(
-                $readOnly,
-                $mutable,
-                $secretKey,
-                $aad
+            return self::writePlaintext(
+                $output,
+                static fn(MutableFile $mutable): bool =>
+                    self::unsealData($readOnly, $mutable, $secretKey, $aad)
             );
         } finally {
-            if (isset($readOnly)) {
-                $readOnly->close();
-            }
-            if (isset($mutable)) {
-                $mutable->close();
-            }
+            $readOnly->close();
         }
     }
 

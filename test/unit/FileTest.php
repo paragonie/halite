@@ -15,10 +15,61 @@ use ParagonIE\Halite\Alerts as CryptoException;
 use ParagonIE\HiddenString\HiddenString;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Random\RandomException;
 
 final class FileTest extends TestCase
 {
 
+    /**
+     * @throws CryptoException\CannotPerformOperation
+     * @throws CryptoException\FileAccessDenied
+     * @throws CryptoException\FileError
+     * @throws CryptoException\FileModified
+     * @throws CryptoException\InvalidDigestLength
+     * @throws CryptoException\InvalidKey
+     * @throws CryptoException\InvalidMessage
+     * @throws CryptoException\InvalidType
+     * @throws RandomException
+     * @throws SodiumException
+     */
+    public function testPlaintextPathPublishedOnlyOnSuccess(): void
+    {
+        $directory = sys_get_temp_dir() . '/halite-' . bin2hex(random_bytes(8));
+        mkdir($directory, 0700);
+        $ciphertext = $directory . '/ciphertext';
+        $output = $directory . '/output';
+        $key = KeyFactory::generateEncryptionKey();
+        try {
+            File::encrypt(__DIR__ . '/tmp/paragon_avatar.png', $ciphertext, $key, 'metadata');
+            try {
+                File::decrypt($ciphertext, $output, $key, 'wrong');
+                $this->fail('Unexpected decryption success');
+            } catch (CryptoException\InvalidMessage) {
+                $this->assertFileDoesNotExist($output);
+                $this->assertSame(['.', '..', 'ciphertext'], scandir($directory));
+            }
+            File::decrypt($ciphertext, $output, $key, 'metadata');
+            $this->assertFileEquals(__DIR__ . '/tmp/paragon_avatar.png', $output);
+            $this->assertSame(['.', '..', 'ciphertext', 'output'], scandir($directory));
+        } finally {
+            if (is_file($output)) { unlink($output); }
+            if (is_file($ciphertext)) { unlink($ciphertext); }
+            rmdir($directory);
+        }
+    }
+
+    /**
+     * @throws CryptoException\CannotPerformOperation
+     * @throws CryptoException\FileAccessDenied
+     * @throws CryptoException\FileError
+     * @throws CryptoException\FileModified
+     * @throws CryptoException\InvalidDigestLength
+     * @throws CryptoException\InvalidKey
+     * @throws CryptoException\InvalidMessage
+     * @throws CryptoException\InvalidSignature
+     * @throws CryptoException\InvalidType
+     * @throws SodiumException
+     */
     public function testAsymmetricEncryptionReadsEachPayloadByteOnce(): void
     {
         $input = new class(__DIR__ . '/tmp/paragon_avatar.png') extends ReadOnlyFile {
@@ -64,10 +115,18 @@ final class FileTest extends TestCase
     }
 
     /**
+     * @throws CryptoException\CannotPerformOperation
+     * @throws CryptoException\FileAccessDenied
+     * @throws CryptoException\FileError
+     * @throws CryptoException\FileModified
+     * @throws CryptoException\InvalidDigestLength
      * @throws CryptoException\InvalidKey
+     * @throws CryptoException\InvalidMessage
+     * @throws CryptoException\InvalidSignature
+     * @throws CryptoException\InvalidType
      * @throws SodiumException
      */
-    public function testAsymmetricEncrypt()
+    public function testAsymmetricEncrypt(): void
     {
         touch(__DIR__.'/tmp/paragon_avatar.a-encrypted.png');
         chmod(__DIR__.'/tmp/paragon_avatar.a-encrypted.png', 0777);
@@ -154,9 +213,9 @@ final class FileTest extends TestCase
      * @throws CryptoException\InvalidKey
      * @throws CryptoException\InvalidMessage
      * @throws CryptoException\InvalidType
-     * @throws TypeError
+     * @throws SodiumException
      */
-    public function testEncrypt()
+    public function testEncrypt(): void
     {
         touch(__DIR__.'/tmp/paragon_avatar.encrypted.png');
         chmod(__DIR__.'/tmp/paragon_avatar.encrypted.png', 0777);
@@ -216,6 +275,7 @@ final class FileTest extends TestCase
             $key,
             $aad
         );
+        file_put_contents(__DIR__.'/tmp/paragon_avatar.decrypted-aad.png', 'preserve');
         try {
             File::decrypt(
                 __DIR__.'/tmp/paragon_avatar.encrypted-aad.png',
@@ -229,6 +289,7 @@ final class FileTest extends TestCase
                 $ex->getMessage()
             );
         }
+        $this->assertSame('preserve', file_get_contents(__DIR__.'/tmp/paragon_avatar.decrypted-aad.png'));
         File::decrypt(
             __DIR__.'/tmp/paragon_avatar.encrypted-aad.png',
             __DIR__.'/tmp/paragon_avatar.decrypted-aad.png',
@@ -264,12 +325,14 @@ final class FileTest extends TestCase
         $key = new EncryptionKey(new HiddenString(str_repeat('A', 32)));
         $secret = new DecapsKey(new HiddenString(str_repeat('B', 32)));
         try {
+            file_put_contents($output, 'preserve');
             file_put_contents($input, base64_decode($encrypted));
             try {
                 File::decrypt($input, $output, $key, 'migration aad');
                 $this->fail('Legacy encrypted file accepted');
             } catch (CryptoException\InvalidMessage $ex) {
                 $this->assertSame('Invalid version tag', $ex->getMessage());
+                $this->assertSame('preserve', file_get_contents($output));
             }
 
             file_put_contents($input, base64_decode($sealed));
@@ -278,6 +341,7 @@ final class FileTest extends TestCase
                 $this->fail('Legacy sealed file accepted');
             } catch (CryptoException\InvalidMessage $ex) {
                 $this->assertSame('Invalid version tag', $ex->getMessage());
+                $this->assertSame('preserve', file_get_contents($output));
             }
         } finally {
             unlink($input);
@@ -589,6 +653,7 @@ final class FileTest extends TestCase
             $publickey,
             $aad
         );
+        file_put_contents(__DIR__.'/tmp/paragon_avatar.opened-aad.png', 'preserve');
         try {
             File::unseal(
                 __DIR__.'/tmp/paragon_avatar.sealed-aad.png',
@@ -603,6 +668,7 @@ final class FileTest extends TestCase
             );
         }
 
+        $this->assertSame('preserve', file_get_contents(__DIR__.'/tmp/paragon_avatar.opened-aad.png'));
         File::unseal(
             __DIR__.'/tmp/paragon_avatar.sealed-aad.png',
             __DIR__.'/tmp/paragon_avatar.opened-aad.png',

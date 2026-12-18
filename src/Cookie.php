@@ -68,6 +68,8 @@ final class Cookie
      *
      * @param string $name
      *
+     * The cookie name is NOT authenticated.
+     *
      * @return mixed|null (typically an array)
      *
      * @throws InvalidDigestLength
@@ -99,6 +101,8 @@ final class Cookie
 
     /**
      * Store a value in an encrypted cookie
+     *
+     * The cookie name is NOT authenticated.
      *
      * @param string $name
      * @param mixed $value

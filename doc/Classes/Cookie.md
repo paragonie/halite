@@ -30,3 +30,5 @@ Fetch the decoded value. A missing, malformed or unauthenticated cookie returns 
 
 Encode the value as JSON, encrypt it and set the cookie. If JSON encoding fails,
 the method returns `false` without sending a cookie header. Check the return value before continuing.
+
+The cookie name is NOT authenticated.

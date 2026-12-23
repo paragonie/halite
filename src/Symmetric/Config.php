@@ -44,6 +44,9 @@ final class Config extends BaseConfig
         string $header,
         string $mode = 'encrypt'
     ): self {
+        if ($header === Halite::HALITE_VERSION && $mode === 'auth') {
+            return new self(self::getConfigAuth(\ord($header[2]), \ord($header[3])));
+        }
         if (Binary::safeStrlen($header) < Halite::VERSION_TAG_LEN) {
             throw new InvalidMessage(
                 'Invalid version tag'

@@ -24,6 +24,14 @@ class ConfigTest extends TestCase
         }
     }
 
+    public function testCurrentAuthConfigMatchesHeaderWithPayload(): void
+    {
+        $this->assertEquals(
+            SymmetricConfig::getConfig(Halite::HALITE_VERSION . 'payload', 'auth'),
+            SymmetricConfig::getConfig(Halite::HALITE_VERSION, 'auth')
+        );
+    }
+
     public function testSymmetricConfig()
     {
         try {

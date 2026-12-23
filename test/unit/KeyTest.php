@@ -26,6 +26,27 @@ use PHPUnit\Framework\TestCase;
  */
 class KeyTest extends TestCase
 {
+    public function testImportUppercaseKeyHex(): void
+    {
+        $key = KeyFactory::generateEncryptionKey();
+        $hex = strtoupper(KeyFactory::export($key)->getString());
+        $imported = KeyFactory::importEncryptionKey(new HiddenString($hex));
+        $this->assertSame($key->getRawKeyMaterial(), $imported->getRawKeyMaterial());
+    }
+
+    public function testOddLengthHexReachesKeyValidation(): void
+    {
+        $this->expectException(InvalidKey::class);
+        $this->expectExceptionMessage('Truncated key export');
+        KeyFactory::importEncryptionKey(new HiddenString('abc'));
+    }
+
+    public function testImportRejectsInvalidEvenLengthHex(): void
+    {
+        $this->expectException(RangeException::class);
+        KeyFactory::importEncryptionKey(new HiddenString('zz'));
+    }
+
     public function testDerivedEncapsulationKeyHasItsOwnDomain(): void
     {
         $password = new HiddenString('apple');

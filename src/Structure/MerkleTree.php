@@ -189,23 +189,19 @@ class MerkleTree
         $hash = [];
         // Population (Use self::MERKLE_LEAF as a prefix)
         for ($i = 0; $i < $order; ++$i) {
-            if ($i >= $size) {
-                $hash[$i] = self::MERKLE_LEAF .
-                    $this->personalization .
-                    $this->nodes[$size - 1]->getHash(
-                        true,
-                        $this->outputSize,
-                        $this->personalization
-                    );
-            } else {
-                $hash[$i] = self::MERKLE_LEAF .
-                    $this->personalization .
-                    $this->nodes[$i]->getHash(
-                        true,
-                        $this->outputSize,
-                        $this->personalization
-                    );
+            $index = $i < $size ? $i : $size - 1;
+            // Subclasses may override getHash() with stateful behavior.
+            if ($i >= $size && $this->nodes[$index]::class === Node::class) {
+                $hash[$i] = $hash[$index];
+                continue;
             }
+            $hash[$i] = self::MERKLE_LEAF .
+                $this->personalization .
+                $this->nodes[$index]->getHash(
+                    true,
+                    $this->outputSize,
+                    $this->personalization
+                );
         }
 
         // Calculation (Use self::MERKLE_BRANCH as a prefix)

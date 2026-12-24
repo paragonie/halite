@@ -47,6 +47,22 @@ class KeyTest extends TestCase
         KeyFactory::importEncryptionKey(new HiddenString('zz'));
     }
 
+    public function testSymmetricKeysOwnIndependentCopies(): void
+    {
+        $bytes = random_bytes(32);
+        $source = new HiddenString($bytes);
+        $encryption = new EncryptionKey($source);
+        $authentication = new AuthenticationKey($source);
+
+        unset($encryption);
+        $this->assertSame($bytes, $source->getString());
+        unset($source);
+        $copy = $authentication->getRawKeyMaterial();
+        Util::memzero($copy);
+        $this->assertSame($bytes, $authentication->getRawKeyMaterial());
+        $this->assertTrue($authentication->isSigningKey());
+    }
+
     public function testDerivedEncapsulationKeyHasItsOwnDomain(): void
     {
         $password = new HiddenString('apple');

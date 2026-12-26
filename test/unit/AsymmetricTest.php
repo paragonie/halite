@@ -37,6 +37,7 @@ final class AsymmetricTest extends TestCase
         foreach ([
             true,
             false,
+            Halite::ENCODE_HEX,
             Halite::ENCODE_BASE64URLSAFE,
             Halite::ENCODE_BASE64,
             Halite::ENCODE_BASE32
@@ -216,6 +217,28 @@ final class AsymmetricTest extends TestCase
     {
         $this->expectException(InvalidSignature::class);
         Crypto::verify('message', self::$sender->getPublicKey(), 'short', true);
+    }
+
+    public function testUppercaseHexSignature(): void
+    {
+        $signature = Crypto::sign('message', self::$sender->getSecretKey(), true);
+        $hex = strtoupper(bin2hex($signature));
+        foreach ([false, Halite::ENCODE_HEX] as $encoding) {
+            $this->assertTrue(Crypto::verify('message', self::$sender->getPublicKey(), $hex, $encoding));
+        }
+    }
+
+    public function testOddLengthHexReachesSignatureLengthCheck(): void
+    {
+        $this->expectException(InvalidSignature::class);
+        Crypto::verify('message', self::$sender->getPublicKey(), 'abc', false);
+    }
+
+    public function testInvalidHexEncoding(): void
+    {
+        $this->expectException(InvalidMessage::class);
+        $this->expectExceptionMessage('Invalid character encoding');
+        Crypto::unseal('zz', self::$recipient->getSecretKey(), Halite::ENCODE_HEX);
     }
 
     public function testInvalidEncoding(): void

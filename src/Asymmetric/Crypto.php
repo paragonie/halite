@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace ParagonIE\Halite\Asymmetric;
 
+use ParagonIE\ConstantTime\Hex;
 use ParagonIE\Halite\Alerts\{
     CannotPerformOperation,
     InvalidDigestLength,
@@ -401,8 +402,12 @@ final class Crypto
      */
     private static function decode(string $encoded, string|bool $encoding): string
     {
-        $decoder = Halite::chooseEncoder($encoding, true);
         try {
+            if ($encoding === false || $encoding === Halite::ENCODE_HEX) {
+                // Strict padding enables native sodium decoding. Keep implicit padding for odd lengths.
+                return Hex::decode($encoded, (strlen($encoded) & 1) === 0);
+            }
+            $decoder = Halite::chooseEncoder($encoding, true);
             return $decoder ? (string) $decoder($encoded) : $encoded;
         } catch (\RangeException $ex) {
             throw new InvalidMessage('Invalid character encoding', 0, $ex);

@@ -10,6 +10,21 @@ use PHPUnit\Framework\TestCase;
 
 final class MerkleTreeTest extends TestCase
 {
+    public function testPaddingCallsCustomNodeForEachLeaf(): void
+    {
+        $last = new class('c') extends Node {
+            public int $calls = 0;
+
+            public function getHash(bool $raw = false, int $outputSize = 32, string $personalization = ''): string
+            {
+                ++$this->calls;
+                return parent::getHash($raw, $outputSize, $personalization);
+            }
+        };
+        (new MerkleTree(new Node('a'), new Node('b'), $last))->getRoot();
+        $this->assertSame(2, $last->calls);
+    }
+
     public function testArithmetic()
     {
         $this->assertSame(1, MerkleTree::getSizeRoundedUp(1));

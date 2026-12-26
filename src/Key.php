@@ -4,7 +4,8 @@ namespace ParagonIE\Halite;
 
 use ParagonIE\Halite\Alerts\{
     CannotCloneKey,
-    CannotSerializeKey
+    CannotSerializeKey,
+    InvalidKey
 };
 use ParagonIE\HiddenString\HiddenString;
 use TypeError;
@@ -46,11 +47,21 @@ class Key
      * You probably should not be using this directly.
      *
      * @param HiddenString $keyMaterial - The actual key data
+     * @throws InvalidKey
      * @throws \TypeError
      */
-    public function __construct(HiddenString $keyMaterial)
+    public function __construct(#[\SensitiveParameter] HiddenString $keyMaterial)
     {
-        $this->keyMaterial = Util::safeStrcpy($keyMaterial->getString());
+        // HiddenString::getString() already returns an independent copy.
+        $material = $keyMaterial->getString();
+        $this->validateKeyLength(\strlen($material));
+        $this->keyMaterial = $material;
+    }
+
+    /** @throws InvalidKey */
+    protected function validateKeyLength(int $length): void
+    {
+        // The base key accepts arbitrary lengths.
     }
 
     /**

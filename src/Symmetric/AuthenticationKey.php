@@ -2,10 +2,7 @@
 declare(strict_types=1);
 namespace ParagonIE\Halite\Symmetric;
 
-use ParagonIE\ConstantTime\Binary;
 use ParagonIE\Halite\Alerts\InvalidKey;
-use ParagonIE\HiddenString\HiddenString;
-use TypeError;
 use const SODIUM_CRYPTO_AUTH_KEYBYTES;
 use function sprintf;
 
@@ -19,19 +16,13 @@ use function sprintf;
  */
 final class AuthenticationKey extends SecretKey
 {
-    /**
-     * AuthenticationKey constructor.
-     *
-     * @param HiddenString $keyMaterial - The actual key data
-     *
-     * @throws InvalidKey
-     * @throws TypeError
-     */
-    public function __construct(
-        #[\SensitiveParameter]
-        HiddenString $keyMaterial
-    ) {
-        if (Binary::safeStrlen($keyMaterial->getString()) !== SODIUM_CRYPTO_AUTH_KEYBYTES) {
+    #[\Override]
+    protected bool $isSigningKey = true;
+
+    #[\Override]
+    protected function validateKeyLength(int $length): void
+    {
+        if ($length !== SODIUM_CRYPTO_AUTH_KEYBYTES) {
             throw new InvalidKey(
                 sprintf(
                     'Authentication key must be CRYPTO_AUTH_KEYBYTES (%d) bytes long',
@@ -39,7 +30,5 @@ final class AuthenticationKey extends SecretKey
                 )
             );
         }
-        parent::__construct($keyMaterial);
-        $this->isSigningKey = true;
     }
 }

@@ -424,7 +424,7 @@ final class KeyFactory
         return new AuthenticationKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString()),
+                    self::decodeKeyHex($keyData->getString()),
                     1
                 )
             )
@@ -447,7 +447,7 @@ final class KeyFactory
         return new EncryptionKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString()),
+                    self::decodeKeyHex($keyData->getString()),
                     2
                 )
             )
@@ -470,7 +470,7 @@ final class KeyFactory
         return new EncapsKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString()),
+                    self::decodeKeyHex($keyData->getString()),
                     3
                 )
             )
@@ -493,7 +493,7 @@ final class KeyFactory
         return new DecapsKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString()),
+                    self::decodeKeyHex($keyData->getString()),
                     4
                 )
             )
@@ -516,7 +516,7 @@ final class KeyFactory
         return new SignaturePublicKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString()),
+                    self::decodeKeyHex($keyData->getString()),
                     5
                 )
             )
@@ -539,7 +539,7 @@ final class KeyFactory
         return new SignatureSecretKey(
             new HiddenString(
                 self::getKeyDataFromString(
-                    Hex::decode($keyData->getString()),
+                    self::decodeKeyHex($keyData->getString()),
                     6
                 )
             )
@@ -563,8 +563,7 @@ final class KeyFactory
             new DecapsKey(
                 new HiddenString(
                     self::getKeyDataFromString(
-                        Hex::decode($keyData->getString()
-                        ),
+                        self::decodeKeyHex($keyData->getString()),
                         4
                     )
                 )
@@ -588,7 +587,7 @@ final class KeyFactory
             new SignatureSecretKey(
                 new HiddenString(
                     self::getKeyDataFromString(
-                        Hex::decode($keyData->getString()),
+                        self::decodeKeyHex($keyData->getString()),
                         6
                     )
                 )
@@ -841,6 +840,12 @@ final class KeyFactory
         return file_put_contents($filename, $encoded) === strlen($encoded);
     }
     
+    private static function decodeKeyHex(#[\SensitiveParameter] string $data): string
+    {
+        // Strict padding enables native sodium decoding. Keep implicit padding for odd lengths.
+        return Hex::decode($data, (strlen($data) & 1) === 0);
+    }
+
     /**
      * Read a key from a file, verify its checksum
      * 
@@ -860,7 +865,7 @@ final class KeyFactory
         if ($data === false) {
             throw new CannotPerformOperation('Cannot read keyfile: ' . $filePath);
         }
-        return Hex::decode($data);
+        return self::decodeKeyHex($data);
     }
 
     /**

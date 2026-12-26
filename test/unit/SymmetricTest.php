@@ -13,6 +13,37 @@ use PHPUnit\Framework\TestCase;
 
 final class SymmetricTest extends TestCase
 {
+    public function testHexDecoding(): void
+    {
+        $key = new EncryptionKey(new HiddenString(str_repeat('E', 32)));
+        $auth = new AuthenticationKey(new HiddenString(str_repeat('A', 32)));
+        $message = new HiddenString("test\x00message");
+        $ciphertext = strtoupper(bin2hex(Symmetric::encrypt($message, $key, true)));
+        $mac = strtoupper(bin2hex(Symmetric::authenticate($message->getString(), $auth, true)));
+        foreach ([false, Halite::ENCODE_HEX] as $encoding) {
+            $this->assertSame(
+                $message->getString(),
+                Symmetric::decrypt($ciphertext, $key, $encoding)->getString()
+            );
+            $this->assertTrue(Symmetric::verify($message->getString(), $auth, $mac, $encoding));
+            $this->assertFalse(Symmetric::verify('changed', $auth, $mac, $encoding));
+        }
+    }
+
+    public function testOddLengthHexMacUsesImplicitPadding(): void
+    {
+        $key = new AuthenticationKey(new HiddenString(str_repeat('A', 32)));
+        $this->assertFalse(Symmetric::verify('message', $key, str_repeat('0', 127), Halite::ENCODE_HEX));
+    }
+
+    public function testInvalidHexCiphertext(): void
+    {
+        $key = new EncryptionKey(new HiddenString(str_repeat('E', 32)));
+        $this->expectException(CryptoException\InvalidMessage::class);
+        $this->expectExceptionMessage('Invalid character encoding');
+        Symmetric::decrypt('zz', $key, false);
+    }
+
     /**
      * @throws CryptoException\InvalidKey
      * @throws CryptoException\InvalidMessage

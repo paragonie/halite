@@ -4,6 +4,7 @@ namespace ParagonIE\Halite\Symmetric;
 
 use Error;
 use ParagonIE\ConstantTime\Binary;
+use ParagonIE\ConstantTime\Hex;
 use ParagonIE\Halite\Alerts\{
     CannotPerformOperation,
     InvalidDigestLength,
@@ -25,7 +26,6 @@ use const
     SODIUM_CRYPTO_STREAM_NONCEBYTES;
 use function
     hash_equals,
-    is_callable,
     is_null,
     random_bytes,
     sodium_crypto_generichash,
@@ -155,17 +155,10 @@ final class Crypto
         string $additionalData = '',
         bool|string $encoding = Halite::ENCODE_BASE64URLSAFE
     ): HiddenString {
-        $decoder = Halite::chooseEncoder($encoding, true);
-        if (is_callable($decoder)) {
-            // We were given encoded data:
-            try {
-                /** @var string $ciphertext */
-                $ciphertext = $decoder($ciphertext);
-            } catch (RangeException $ex) {
-                throw new InvalidMessage(
-                    'Invalid character encoding'
-                );
-            }
+        try {
+            $ciphertext = self::decode($ciphertext, $encoding);
+        } catch (RangeException $ex) {
+            throw new InvalidMessage('Invalid character encoding');
         }
         /**
          * @var string $version
@@ -437,12 +430,7 @@ final class Crypto
         string|bool $encoding = Halite::ENCODE_BASE64URLSAFE,
         ?SymmetricConfig $config = null
     ): bool {
-        $decoder = Halite::chooseEncoder($encoding, true);
-        if ($decoder) {
-            // We were given hex data:
-            /** @var string $mac */
-            $mac = $decoder($mac);
-        }
+        $mac = self::decode($mac, $encoding);
         if (is_null($config)) {
             // Default to the current version
             $config = SymmetricConfig::getConfig(
@@ -460,6 +448,17 @@ final class Crypto
         } catch (InvalidMessage $ex) {
             return false;
         }
+    }
+
+    private static function decode(string $data, string|bool $encoding): string
+    {
+        if ($encoding === false || $encoding === Halite::ENCODE_HEX) {
+            // Strict padding enables native sodium decoding. Keep implicit padding for odd lengths.
+            return Hex::decode($data, (\strlen($data) & 1) === 0);
+        }
+        /** @var (callable(string): string)|null $decoder */
+        $decoder = Halite::chooseEncoder($encoding, true);
+        return $decoder === null ? $data : $decoder($data);
     }
 
     /**

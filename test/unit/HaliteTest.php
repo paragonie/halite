@@ -75,6 +75,8 @@ final class HaliteTest extends TestCase
             Base64UrlSafe::encode($random_bytes),
             $encoder($random_bytes)
         );
+        $decoder = Halite::chooseEncoder(Halite::ENCODE_BASE64URLSAFE, true);
+        $this->assertSame($random_bytes, $decoder($encoder($random_bytes)));
 
         try {
             Halite::chooseEncoder('dsfargeg');

@@ -121,13 +121,7 @@ final class Halite
                 ]
             );
         } elseif ($chosen === self::ENCODE_BASE64URLSAFE) {
-            return implode(
-                '::',
-                [
-                    Base64UrlSafe::class,
-                    $decode ? 'decode' : 'encode'
-                ]
-            );
+            return $decode ? Base64UrlSafe::class . '::decode' : Base64UrlSafe::class . '::encode';
         } elseif ($chosen === self::ENCODE_HEX) {
             return implode(
                 '::',

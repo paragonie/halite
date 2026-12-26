@@ -14,9 +14,7 @@ use ParagonIE\Halite\Alerts\InvalidType;
 use const
     SODIUM_LIBRARY_MAJOR_VERSION,
     SODIUM_LIBRARY_VERSION;
-use function
-    extension_loaded,
-    implode;
+use function extension_loaded;
 
 /**
  * Class Halite
@@ -80,60 +78,25 @@ final class Halite
      * @return ?callable
      *
      * @throws InvalidType
-     *
-     * @psalm-suppress InvalidReturnStatement
-     * @psalm-suppress InvalidReturnType
      */
     public static function chooseEncoder(string|bool $chosen, bool $decode = false): ?callable
     {
         if ($chosen === true) {
             return null;
-        } elseif ($chosen === false) {
-            return implode(
-                '::',
-                [
-                    Hex::class,
-                    $decode ? 'decode' : 'encode'
-                ]
-            );
-        } elseif ($chosen === self::ENCODE_BASE32) {
-            return implode(
-                '::',
-                [
-                    Base32::class,
-                    $decode ? 'decode' : 'encode'
-                ]
-            );
-        } elseif ($chosen === self::ENCODE_BASE32HEX) {
-            return implode(
-                '::',
-                [
-                    Base32Hex::class,
-                    $decode ? 'decode' : 'encode'
-                ]
-            );
-        } elseif ($chosen === self::ENCODE_BASE64) {
-            return implode(
-                '::',
-                [
-                    Base64::class,
-                    $decode ? 'decode' : 'encode'
-                ]
-            );
-        } elseif ($chosen === self::ENCODE_BASE64URLSAFE) {
-            return $decode ? Base64UrlSafe::class . '::decode' : Base64UrlSafe::class . '::encode';
-        } elseif ($chosen === self::ENCODE_HEX) {
-            return implode(
-                '::',
-                [
-                    Hex::class,
-                    $decode ? 'decode' : 'encode'
-                ]
-            );
         }
-        throw new InvalidType(
-            'Illegal value for encoding choice.'
-        );
+
+        $codec = match ($chosen) {
+            false, self::ENCODE_HEX => Hex::class,
+            self::ENCODE_BASE32 => Base32::class,
+            self::ENCODE_BASE32HEX => Base32Hex::class,
+            self::ENCODE_BASE64 => Base64::class,
+            self::ENCODE_BASE64URLSAFE => Base64UrlSafe::class,
+            default => throw new InvalidType('Illegal value for encoding choice.'),
+        };
+
+        return $decode
+            ? $codec . '::decode'
+            : $codec . '::encode';
     }
 
     /**

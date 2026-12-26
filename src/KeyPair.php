@@ -24,7 +24,7 @@ use ParagonIE\Halite\Asymmetric\{
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://www.mozilla.org/en-US/MPL/2.0/.
  */
-class KeyPair
+abstract class KeyPair
 {
     protected SecretKey $secretKey;
     protected PublicKey $publicKey;

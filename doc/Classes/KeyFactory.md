@@ -103,3 +103,23 @@ decoded binary exports and returns raw bytes.
 > `public static` save(`Key|KeyPair $key`, `string $filename = ''`): `bool`
 
 Supply a nonempty filename. Check for `true` before using a newly generated key.
+
+> [!IMPORTANT]
+> Halite doesn't perform any extraneous steps to change permission bits. You are responsible for filesystem permissions.
+> Use [`umask()`](https://www.php.net/umask) to control which bits get set on write.
+
+```php
+<?php
+$example = ParagonIE\Halite\KeyFactory::generateEncryptionKey();
+
+// Set umask to restrict access to local user:
+umask(0077);
+$saved = \ParagonIE\Halite\KeyFactory::save($example, '/path/to/key');
+if (!$saved) {
+    die('File save was not successful!');
+}
+```
+
+Instead of saving to a filesystem, we recommend [exporting as strings](#exporting-and-importing-keys) and persisting
+in a manner that conforms to your own needs and threat models (e.g., encrypting with a KMS wrapping key and storing the
+encrypted data key in SQL).

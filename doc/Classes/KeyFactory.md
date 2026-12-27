@@ -118,6 +118,9 @@ $saved = \ParagonIE\Halite\KeyFactory::save($example, '/path/to/key');
 if (!$saved) {
     die('File save was not successful!');
 }
+
+// Alternatively, an explicit chmod() call does the trick:
+chmod('/path/to/key', 0600);
 ```
 
 Instead of saving to a filesystem, we recommend [exporting as strings](#exporting-and-importing-keys) and persisting

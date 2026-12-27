@@ -115,7 +115,7 @@ $example = ParagonIE\Halite\KeyFactory::generateEncryptionKey();
 
 // Set umask to restrict access to local user:
 umask(0077);
-$saved = \ParagonIE\Halite\KeyFactory::save($example, '/path/to/key');
+$saved = ParagonIE\Halite\KeyFactory::save($example, '/path/to/key');
 if (!$saved) {
     die('File save was not successful!');
 }

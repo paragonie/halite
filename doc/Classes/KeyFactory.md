@@ -106,7 +106,8 @@ Supply a nonempty filename. Check for `true` before using a newly generated key.
 
 > [!IMPORTANT]
 > Halite doesn't perform any extraneous steps to change permission bits. You are responsible for filesystem permissions.
-> Use [`umask()`](https://www.php.net/umask) to control which bits get set on write.
+> Use [`umask()`](https://www.php.net/umask) to control which bits get set on write, or 
+> [`chmod()`](https://www.php.net/cmod) after writing the key file.
 
 ```php
 <?php
